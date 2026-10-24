@@ -1,15 +1,23 @@
-import { runtimeUrl } from './chrome';
+import { isFirefoxRuntime, runtimeUrl } from './chrome';
 
 const FAVICON_SIZE = 32;
 
 /**
- * Favicon URL for the `favicon` permission's built-in resolver.
+ * Site icons, per browser.
  *
- * The request never leaves the browser: Chrome resolves `/_favicon/` from its
- * own local cache, which is why MarkTab does not need host permissions.
+ * Chrome resolves icons from its own local cache through the `favicon`
+ * permission's `/_favicon/` endpoint, so the request never leaves the browser.
+ * Firefox has neither the permission nor the endpoint: the extension page asks
+ * the bookmark's own host for `https://<host>/favicon.ico`, which is the one
+ * deliberate network request the Firefox build makes. Either way the caller
+ * falls back to `fallbackGlyph()` when no icon can be resolved.
  */
-export function faviconUrl(pageUrl: string, size: number = FAVICON_SIZE): string | null {
-  if (!pageUrl) return null;
+
+/** Hosts that already failed in this page's lifetime; retrying cannot help. */
+const failedHosts = new Set<string>();
+
+/** Chrome: `/_favicon/` resolved from the browser's local cache. */
+function chromeFaviconUrl(pageUrl: string, size: number): string | null {
   const base = runtimeUrl('/_favicon/');
   if (!base) return null;
   try {
@@ -19,6 +27,49 @@ export function faviconUrl(pageUrl: string, size: number = FAVICON_SIZE): string
     return url.toString();
   } catch {
     return null;
+  }
+}
+
+/**
+ * Firefox: the site's own `/favicon.ico`.
+ *
+ * Only `http(s)` bookmarks have a host to ask; `http:` pages are upgraded to
+ * `https:` because Firefox's MV3 default CSP upgrades insecure requests anyway.
+ * The `size` hint is dropped — the `<img>` scales whatever the server returns.
+ */
+function firefoxFaviconUrl(pageUrl: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(pageUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  if (!parsed.hostname || failedHosts.has(parsed.hostname)) return null;
+  return `https://${parsed.hostname}/favicon.ico`;
+}
+
+export function faviconUrl(pageUrl: string, size: number = FAVICON_SIZE): string | null {
+  if (!pageUrl) return null;
+  if (isFirefoxRuntime()) return firefoxFaviconUrl(pageUrl);
+  return chromeFaviconUrl(pageUrl, size);
+}
+
+/**
+ * Remembers that a host has no icon, for the rest of this page's lifetime.
+ *
+ * A new tab page is created fresh per tab, so this only stops the visible rows
+ * from re-requesting a missing `/favicon.ico` on every re-render. Cross-tab
+ * caching is left to the browser's HTTP cache on purpose: persisting site
+ * addresses would put browsing data into extension storage for no real win.
+ */
+export function markFaviconFailed(pageUrl: string): void {
+  if (!isFirefoxRuntime() || !pageUrl) return;
+  try {
+    const { hostname } = new URL(pageUrl);
+    if (hostname) failedHosts.add(hostname);
+  } catch {
+    /* not a URL: nothing to remember */
   }
 }
 

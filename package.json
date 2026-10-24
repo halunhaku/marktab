@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite build --watch --mode development",
     "build": "vite build",
+    "build:firefox": "node scripts/build-firefox.mjs",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:unit && npm run test:scripts",
     "test:unit": "vitest run",
@@ -17,7 +18,10 @@
     "test:scripts": "node --test scripts/*.test.mjs",
     "test:e2e": "npm run build && playwright test",
     "validate": "node scripts/validate-release.mjs",
+    "validate:firefox": "node scripts/validate-firefox.mjs",
     "package": "node scripts/package-release.mjs",
+    "package:firefox": "node scripts/package-release.mjs --target=firefox",
+    "check:firefox": "npm run build:firefox && npm run validate:firefox && npm run package:firefox",
     "release:check": "npm run typecheck && npm test && npm run build && npm run validate && npm run package",
     "screenshots": "node scripts/capture-store-assets.mjs",
     "cws:publish": "node scripts/cws-publish.mjs",

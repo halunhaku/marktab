@@ -1,6 +1,7 @@
 import { copyText } from '@/core/appearance';
 import { refreshBookmarksNow } from '@/core/bookmarks/store';
 import {
+  canOpenBookmarkManager,
   createBookmark,
   moveBookmark,
   openBookmarkManager,
@@ -176,12 +177,16 @@ export function buildLinkMenu(item: LinkItem): MenuItemSpec[] {
         shortcut: 'M',
         onSelect: () => openDialog({ kind: 'move', target: item }),
       },
-      {
-        id: 'reveal',
-        label: t('item.reveal'),
-        icon: 'folder',
-        onSelect: () => revealInFolder(),
-      },
+      ...(canOpenBookmarkManager()
+        ? [
+            {
+              id: 'reveal',
+              label: t('item.reveal'),
+              icon: 'folder',
+              onSelect: () => revealInFolder(),
+            } satisfies MenuItemSpec,
+          ]
+        : []),
       {
         id: 'delete',
         label: t('item.remove'),

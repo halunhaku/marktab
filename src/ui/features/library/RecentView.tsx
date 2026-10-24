@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { indexStatus, reloadBookmarks } from '@/core/bookmarks/store';
 import { recentItems } from '@/core/state/selectors';
+import { canOpenBookmarkManager } from '@/core/platform/bookmarks';
 import { clearRecentHistory } from '@/core/userdata/store';
 import { t } from '@/locales';
 import { Button } from '@/ui/components/Button';
@@ -80,9 +81,11 @@ export function RecentView(): JSX.Element {
           title={t('recent.empty.title')}
           description={t('recent.empty.description')}
           action={
-            <Button variant="secondary" icon="folder" onClick={openManager}>
-              {t('settings.openManager')}
-            </Button>
+            canOpenBookmarkManager() ? (
+              <Button variant="secondary" icon="folder" onClick={openManager}>
+                {t('settings.openManager')}
+              </Button>
+            ) : undefined
           }
         />
       ) : null}

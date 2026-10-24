@@ -3,6 +3,7 @@ import { useComputed, useSignal } from '@preact/signals';
 import type { JSX } from 'preact';
 import { openUrl, prefersDark, prefersReducedMotion, resolveAppearance } from '@/core/appearance';
 import { highlightRanges, searchIndex, type BookmarkHit } from '@/core/bookmarks/search';
+import { canOpenBookmarkManager } from '@/core/platform/bookmarks';
 import { settings, updateSettings } from '@/core/settings/store';
 import type { ThemeMode } from '@/core/settings/types';
 import { bookmarkIndex, searchWeights } from '@/core/state/signals';
@@ -70,7 +71,10 @@ const PREVIEW_CAP = 5;
 
 /* ---- actions ----------------------------------------------------------- */
 
-const COMMANDS: readonly string[] = ['settings', 'theme', 'manager', 'clearRecent'];
+/** Palette actions in display order; Firefox has no bookmark manager to open. */
+const COMMANDS: readonly string[] = canOpenBookmarkManager()
+  ? ['settings', 'theme', 'manager', 'clearRecent']
+  : ['settings', 'theme', 'clearRecent'];
 const NAVIGATION: readonly string[] = ['home', 'recent', 'pinned'];
 const BROWSE: readonly string[] = ['home', 'recent', 'pinned', 'settings'];
 

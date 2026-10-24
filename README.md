@@ -61,7 +61,9 @@ alternatives are recorded in [docs/decisions/README.md](./docs/decisions/README.
   remote stylesheets.
 - Requested permissions are exactly `bookmarks`, `favicon`, `search`, `storage` and
   `activeTab`. There are no `host_permissions`, no `optional_permissions` and no content
-  scripts, so the extension cannot read page content.
+  scripts, so the extension cannot read page content. The Firefox build requests only
+  `bookmarks`, `storage` and `activeTab`, and resolves bookmark icons by asking the
+  bookmark's own host for `https://<host>/favicon.ico` — the one network flow it adds.
 - `activeTab` is used for one user-triggered action only: reading the current tab's title and
   URL in the popup when you click "Bookmark the current page".
 - The one outgoing data flow is deliberate and user-initiated: submitting a web search sends
@@ -90,6 +92,23 @@ The build emits the whole extension to `dist/extension`. Then:
 For store installs, download `marktab-3.1.0.zip` from the GitHub release, unzip it to a
 permanent folder, and load that folder unpacked.
 
+### Firefox
+
+MarkTab also builds as a locally loadable Firefox extension from the same sources:
+
+```bash
+npm install
+npm run check:firefox   # build + validate + package into dist/firefox and dist/marktab-firefox-<version>.zip
+```
+
+Then open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** and pick
+`dist/firefox/manifest.json`. Firefox 112+ is required (module background scripts). The
+Firefox build is unsigned and temporary — it disappears when Firefox restarts. It differs from
+the Chrome build in exactly three ways: `background.scripts` instead of a service worker, the
+three permissions `bookmarks`/`storage`/`activeTab`, and site icons fetched from
+`https://<host>/favicon.ico` because Firefox has no `/_favicon/` resolver. See
+[FIREFOX.md](./FIREFOX.md) for the full install and verification notes.
+
 ## Development
 
 ```bash
@@ -117,6 +136,10 @@ are files, not a served app.
 | `npm run test:e2e` | `npm run build && playwright test` — real Chromium against `dist/extension`: behaviour specs, a 3 000-bookmark performance guard, and an `axe-core` WCAG A/AA audit of every surface in both themes. |
 | `npm run validate` | `node scripts/validate-release.mjs` — validates the **built** tree in `dist/extension` plus the docs. |
 | `npm run package` | `node scripts/package-release.mjs` — deterministic zip of `dist/extension`. |
+| `npm run build:firefox` | Builds `dist/firefox` (target `firefox112`) and writes its derived Firefox manifest. |
+| `npm run validate:firefox` | `node scripts/validate-firefox.mjs` — validates the **built** Firefox tree. |
+| `npm run package:firefox` | Zips `dist/firefox` into `dist/marktab-firefox-<version>.zip`. |
+| `npm run check:firefox` | `build:firefox && validate:firefox && package:firefox` — the local Firefox gate. |
 | `npm run release:check` | `typecheck && test && build && validate && package` — the full local gate. |
 | `npm run screenshots` | `node scripts/capture-store-assets.mjs` — recaptures `store-assets/` from the built extension. |
 | `npm run cws:publish -- <zip>` | Uploads the zip to the Chrome Web Store (credentials from env). |

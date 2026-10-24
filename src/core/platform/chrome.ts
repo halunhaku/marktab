@@ -46,3 +46,16 @@ export function runtimeUrl(path: string): string | undefined {
 export function isExtensionContext(): boolean {
   return runtimeUrl('manifest.json') !== undefined;
 }
+
+/**
+ * Truthy when the extension runs inside Firefox.
+ *
+ * Firefox serves extension pages from `moz-extension://` and keeps the
+ * `chrome.*` namespace, so the URL scheme is the only reliable difference —
+ * `navigator.userAgent` and feature sniffing both lie on Chromium-based
+ * browsers that mimic Chrome.
+ */
+export function isFirefoxRuntime(): boolean {
+  const base = runtimeUrl('/');
+  return typeof base === 'string' && base.startsWith('moz-extension://');
+}

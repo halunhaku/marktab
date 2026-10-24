@@ -218,7 +218,7 @@ export const zh: MessageDict = {
 
   'error.bookmarks.title': '无法读取书签',
   'error.bookmarks.description':
-    'MarkTab 需要书签权限才能读取你的书签。请在 chrome://extensions 中重新启用后刷新本页。',
+    'MarkTab 需要书签权限才能读取你的书签。请在浏览器的扩展管理页面中重新启用 MarkTab，然后刷新本页。',
   'error.title': '出错了',
   'error.retry': '重试',
 

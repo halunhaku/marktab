@@ -5,12 +5,19 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
 /**
- * Packages the built extension into `dist/marktab-<version>.zip`.
+ * Packages a built extension into a zip.
  *
- * The archive contains exactly what `dist/extension` holds — the same tree that was
- * loaded and tested — with sorted entries and a fixed timestamp so two runs on the
- * same sources produce byte-identical archives (stores diff uploads, and a stable
- * hash makes "did the right build get published" answerable).
+ * `node scripts/package-release.mjs` packs `dist/extension` into
+ * `dist/marktab-<version>.zip` — the Chrome Web Store payload.
+ * `node scripts/package-release.mjs --target=firefox` packs `dist/firefox` into
+ * `dist/marktab-firefox-<version>.zip`, which Firefox loads through
+ * about:debugging as a temporary add-on.
+ *
+ * Either way the archive contains exactly what the build directory holds — the
+ * same tree that was loaded and tested — with sorted entries and a fixed
+ * timestamp so two runs on the same sources produce byte-identical archives
+ * (stores diff uploads, and a stable hash makes "did the right build get
+ * published" answerable).
  */
 
 const root = process.cwd();
@@ -23,9 +30,21 @@ if (!version) {
   process.exit(1);
 }
 
-const extensionDir = path.join(root, 'dist', 'extension');
+const target = process.argv.find((argument) => argument.startsWith('--target='));
+const targetName = target ? target.slice('--target='.length) : 'chrome';
+if (targetName !== 'chrome' && targetName !== 'firefox') {
+  console.error(`Unknown packaging target: ${targetName}. Use --target=chrome or --target=firefox.`);
+  process.exit(1);
+}
+const firefox = targetName === 'firefox';
+
+const sourceDirName = firefox ? 'firefox' : 'extension';
+const extensionDir = path.join(root, 'dist', sourceDirName);
 const distDir = path.resolve(root, 'dist');
-const zipPath = path.join(distDir, `marktab-${version}.zip`);
+const zipName = firefox ? `marktab-firefox-${version}.zip` : `marktab-${version}.zip`;
+const zipPath = path.join(distDir, zipName);
+/** Only this target's own archives are stale; the other build's zip must survive. */
+const staleZip = firefox ? /^marktab-firefox-\d+\.\d+\.\d+\.zip$/ : /^marktab-\d+\.\d+\.\d+\.zip$/;
 
 // ZIP timestamps cannot represent dates before 1980. A fixed default makes local
 // release retries reproducible even when SOURCE_DATE_EPOCH is not set.
@@ -86,19 +105,19 @@ async function collectFiles(relativePath) {
 
 const info = await stat(extensionDir).catch(() => null);
 if (!info?.isDirectory()) {
-  console.error('dist/extension is missing. Run `npm run build` before packaging.');
+  console.error(`dist/${sourceDirName} is missing. Run \`npm run build${firefox ? ':firefox' : ''}\` before packaging.`);
   process.exit(1);
 }
 
 const archiveEntries = (await collectFiles('')).sort();
 if (archiveEntries.length === 0) {
-  console.error('dist/extension is empty; refusing to package an empty extension.');
+  console.error(`dist/${sourceDirName} is empty; refusing to package an empty extension.`);
   process.exit(1);
 }
 
 await mkdir(distDir, { recursive: true });
 for (const file of await readdir(distDir)) {
-  if (/^marktab-\d+\.\d+\.\d+\.zip$/.test(file)) {
+  if (staleZip.test(file)) {
     await rm(path.join(distDir, file), { force: true });
   }
 }

@@ -1,4 +1,4 @@
-import { getBookmarksApi, getChrome } from './chrome';
+import { getBookmarksApi, getChrome, isFirefoxRuntime } from './chrome';
 
 /**
  * Write-side access to the browser's bookmark tree.
@@ -78,8 +78,20 @@ export async function moveBookmark(
   }
 }
 
+/**
+ * Whether the browser has a bookmark manager this extension can open.
+ *
+ * Chrome exposes `chrome://bookmarks/`. Firefox has no equivalent document URL —
+ * its Library window cannot be opened from an extension — so the UI hides the
+ * entry there instead of rendering a button that does nothing.
+ */
+export function canOpenBookmarkManager(): boolean {
+  return !isFirefoxRuntime();
+}
+
 /** Opens the browser's own bookmark manager in a tab. */
 export function openBookmarkManager(): void {
+  if (!canOpenBookmarkManager()) return;
   const api = getChrome();
   const url = 'chrome://bookmarks/';
   if (api?.tabs?.create) {

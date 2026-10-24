@@ -5,6 +5,7 @@ import { Button } from '@/ui/components/Button';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { Skeleton } from '@/ui/components/Skeleton';
 import { cx } from '@/ui/components/cx';
+import { canOpenBookmarkManager } from '@/core/platform/bookmarks';
 import styles from './FolderPlaceholder.module.css';
 
 type ViewMode = Settings['folders']['view'];
@@ -91,9 +92,11 @@ export function FolderPlaceholder(props: FolderPlaceholderProps): JSX.Element {
           title={t('folders.empty.title')}
           description={t('folders.empty.description')}
           action={
-            <Button icon="folderMove" onClick={props.onOpenManager}>
-              {t('action.openManager')}
-            </Button>
+            canOpenBookmarkManager() ? (
+              <Button icon="folderMove" onClick={props.onOpenManager}>
+                {t('action.openManager')}
+              </Button>
+            ) : undefined
           }
         />
       );

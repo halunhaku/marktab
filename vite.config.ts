@@ -10,12 +10,16 @@ import preact from '@preact/preset-vite';
  *  - `popup.html`   — the toolbar action popup;
  *  - `background.js`— the MV3 service worker (module, never hashed).
  *
- * Output goes to `dist/extension`, which is both the folder loaded by Playwright
- * and the payload that `scripts/package-release.mjs` zips for the stores.
+ * `MARKTAB_TARGET=firefox` switches the output to `dist/firefox` with an ES
+ * target Firefox 112 understands; `scripts/build-firefox.mjs` then replaces the
+ * copied `manifest.json` with the Firefox variant. Everything else (entries,
+ * hashing, CSS modules) is identical, so both builds share one source tree.
  *
  * MV3 forbids inline and remote scripts, so Vite's module-preload polyfill (an
  * inline script) is disabled and no asset is inlined.
  */
+const firefox = process.env.MARKTAB_TARGET === 'firefox';
+
 export default defineConfig({
   plugins: [preact()],
   resolve: {
@@ -28,9 +32,9 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: 'dist/extension',
+    outDir: firefox ? 'dist/firefox' : 'dist/extension',
     emptyOutDir: true,
-    target: 'chrome114',
+    target: firefox ? 'firefox112' : 'chrome114',
     cssCodeSplit: true,
     cssMinify: 'lightningcss',
     modulePreload: { polyfill: false },

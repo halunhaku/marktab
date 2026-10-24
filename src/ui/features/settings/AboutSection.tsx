@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { Button } from '@/ui/components/Button';
 import { Kbd } from '@/ui/components/Kbd';
+import { canOpenBookmarkManager } from '@/core/platform/bookmarks';
 import { getChrome } from '@/core/platform/chrome';
 import { openManager } from '@/ui/actions/links';
 import { t, type MessageKey } from '@/locales';
@@ -78,9 +79,11 @@ export function AboutSection(): JSX.Element {
         <h3 class={styles.subhead}>{t('settings.privacy')}</h3>
         <p class={styles.note}>{t('settings.privacy.body')}</p>
         <div class={styles.actions}>
-          <Button icon="externalLink" onClick={openManager}>
-            {t('settings.openManager')}
-          </Button>
+          {canOpenBookmarkManager() ? (
+            <Button icon="externalLink" onClick={openManager}>
+              {t('settings.openManager')}
+            </Button>
+          ) : null}
         </div>
       </div>
     </SettingsSection>

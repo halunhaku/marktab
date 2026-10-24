@@ -29,9 +29,9 @@ const fixtureEntries = [
   ['_locales/zh_CN/messages.json', '{"locale":"zh_CN"}']
 ];
 
-async function writeFixture(fixtureRoot, entries, mtime) {
+async function writeFixture(fixtureRoot, entries, mtime, sourceDir = 'extension') {
   for (const [entry, contents] of entries) {
-    const sourcePath = path.join(fixtureRoot, 'dist', 'extension', ...entry.split('/'));
+    const sourcePath = path.join(fixtureRoot, 'dist', sourceDir, ...entry.split('/'));
     await mkdir(path.dirname(sourcePath), { recursive: true });
     await writeFile(sourcePath, contents);
     await utimes(sourcePath, mtime, mtime);
@@ -132,6 +132,39 @@ test('release package rejects an empty build directory', async t => {
     assert.match(error.stderr, /refusing to package an empty extension/);
     return true;
   });
+});
+
+test('firefox package reads dist/firefox and leaves the chrome archive alone', async t => {
+  const dir = await fixtureRoot(t);
+  await writeFixture(dir, fixtureEntries, new Date('2024-01-02T03:04:05Z'));
+  const chromeZip = await packageFixture(dir);
+  await writeFixture(dir, fixtureEntries, new Date('2024-01-02T03:04:05Z'), 'firefox');
+
+  await execFileAsync(process.execPath, [packageScript, '--target=firefox'], {
+    cwd: dir,
+    env: { ...process.env, npm_package_version: '9.8.7' }
+  });
+
+  const firefoxZip = path.join(dir, 'dist', 'marktab-firefox-9.8.7.zip');
+  const entries = await listZipEntries(firefoxZip, dir);
+  assert.deepEqual(entries, fixtureEntries.map(([entry]) => entry).sort((a, b) => a.localeCompare(b, 'en')));
+  assert.ok((await readFile(chromeZip)).length > 0, 'packaging firefox must not delete the chrome zip');
+});
+
+test('firefox package reports a missing firefox build instead of the chrome one', async t => {
+  const dir = await fixtureRoot(t);
+  await writeFixture(dir, fixtureEntries, new Date('2024-01-02T03:04:05Z'));
+
+  await assert.rejects(
+    execFileAsync(process.execPath, [packageScript, '--target=firefox'], {
+      cwd: dir,
+      env: { ...process.env, npm_package_version: '9.8.7' }
+    }),
+    error => {
+      assert.match(error.stderr, /dist\/firefox is missing/);
+      return true;
+    }
+  );
 });
 
 test('checked-in manifest version matches package version', async () => {

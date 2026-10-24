@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import { fallbackGlyph, faviconUrl, glyphHue } from '@/core/platform/favicon';
+import { fallbackGlyph, faviconUrl, glyphHue, markFaviconFailed } from '@/core/platform/favicon';
 import { cx } from './cx';
 import styles from './Favicon.module.css';
 
@@ -17,11 +17,12 @@ export interface FaviconProps {
 /**
  * Site icon tile.
  *
- * The image is resolved by the browser's own `_favicon` cache, so no third party
- * is contacted and no host permission is needed. When resolution fails (or icons
- * are switched off) the tile falls back to the first letter of the title on a hue
- * derived from the host, which keeps rows visually scannable without any network
- * dependency.
+ * Chrome resolves the image from its own `_favicon` cache, so no third party is
+ * contacted and no host permission is needed; Firefox asks the bookmark's own
+ * host for `/favicon.ico` (see `core/platform/favicon`). When resolution fails
+ * (or icons are switched off) the tile falls back to the first letter of the
+ * title on a hue derived from the host, which keeps rows visually scannable
+ * without any network dependency.
  */
 export function Favicon({ url, title, size = 20, enabled = true, class: className }: FaviconProps): JSX.Element {
   const [failed, setFailed] = useState(false);
@@ -53,7 +54,10 @@ export function Favicon({ url, title, size = 20, enabled = true, class: classNam
           loading="lazy"
           decoding="async"
           draggable={false}
-          onError={() => setFailed(true)}
+          onError={() => {
+            markFaviconFailed(url);
+            setFailed(true);
+          }}
         />
       ) : (
         <span class={styles.glyph} style={{ background: `hsl(${glyphHue(url)} 62% 52% / 0.16)` }}>

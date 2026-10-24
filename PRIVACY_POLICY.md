@@ -31,8 +31,9 @@ MarkTab 会保存少量属于它自己的数据：
 
 - MarkTab 不会把书签标题、书签 URL、域名、文件夹名称、隐藏文件夹、固定书签、最近访问记录、搜索词
   或设置数据发送给开发者或任何第三方服务器。
-- MarkTab 自身不发起任何网络请求。发布脚本会在打包时检查每个 JS 文件，如果出现 `fetch(`、
-  `XMLHttpRequest`、`eval(`、`new Function(`、`document.write(` 或分析/遥测 SDK 的标识，验证就会失败。
+- MarkTab 自身不发起任何网络请求（Firefox 版取站点图标时为一次不携带数据的 `favicon.ico` 请求，见
+  「站点图标」）。发布脚本会在打包时检查每个 JS 文件，如果出现 `fetch(`、`XMLHttpRequest`、`eval(`、
+  `new Function(`、`document.write(` 或分析/遥测 SDK 的标识，验证就会失败。
 - MarkTab 不会出售、出租或共享用户数据给广告平台、数据经纪商或其他第三方。
 - MarkTab 不读取、不修改任何网页内容：清单中没有 `host_permissions`，没有 `optional_permissions`，
   也没有内容脚本。
@@ -45,9 +46,14 @@ MarkTab 会保存少量属于它自己的数据：
 
 ## 站点图标
 
-MarkTab 使用浏览器内置的 favicon 服务（`chrome://favicon` / 扩展页 `/_favicon/`）显示书签对应网站的
+**Chrome 版**使用浏览器内置的 favicon 服务（`chrome://favicon` / 扩展页 `/_favicon/`）显示书签对应网站的
 图标。图标由浏览器从其本地缓存中解析，MarkTab 不会为获取图标而访问任何网站；解析失败时界面会回退到
-首字母图标。这也是 MarkTab 不需要主机权限的原因。
+首字母图标。这也是 Chrome 版不需要主机权限的原因。
+
+**Firefox 版**没有该项权限，也没有 `/_favicon/` 端点，因此改由扩展页面向书签所属站点请求一次
+`https://<host>/favicon.ico`（`http` 站点按 `https` 请求，其它协议不发请求）。该请求不携带书签名、文件夹名
+或任何 MarkTab 数据，站点会看到来自本机的一次常规图标请求；拿不到图标时同样回退到首字母图标。在设置中
+关闭图标显示后，Firefox 版也不会发出任何图标请求。
 
 ## 远程代码
 
@@ -68,6 +74,9 @@ MarkTab 的权限固定为五项，每一项都对应可验证的功能：
 
 MarkTab 不申请 `tabs` 权限（它会暴露所有打开标签页的网址），也不申请任何主机权限、可选权限或内容脚本
 权限。
+
+Firefox 版只申请前三项中的 `bookmarks`、`storage`、`activeTab`：Firefox 没有 `favicon` 与 `search`
+权限可申请，`favicon` 由上文所述的站点图标请求替代，`search` 未被代码使用。
 
 ## 从 MarkTab 2.x 升级
 
@@ -122,9 +131,10 @@ or reset it there; uninstalling the extension removes it as well.
 
 - MarkTab does not send bookmark titles, bookmark URLs, hosts, folder names, hidden folders,
   pins, recent visits, search terms or settings to the developer or to any third-party server.
-- MarkTab makes no network request of its own. At packaging time every JavaScript file is
-  checked, and the build fails if it contains `fetch(`, `XMLHttpRequest`, `eval(`,
-  `new Function(`, `document.write(` or any analytics/telemetry SDK identifier.
+- MarkTab makes no network request of its own — the Firefox build's site-icon request is the
+  only exception, and it carries no MarkTab data (see "Site icons"). At packaging time every
+  JavaScript file is checked, and the build fails if it contains `fetch(`, `XMLHttpRequest`,
+  `eval(`, `new Function(`, `document.write(` or any analytics/telemetry SDK identifier.
 - MarkTab does not sell, rent or share user data with advertising platforms, data brokers or
   any other third party.
 - MarkTab does not read or modify page content: the manifest declares no `host_permissions`, no
@@ -140,11 +150,18 @@ behaviour of the feature:
 
 ## Site icons
 
-MarkTab displays bookmark icons through the browser's built-in favicon service
-(`chrome://favicon` / the extension-page `/_favicon/` endpoint). The icon is resolved by the
-browser from its own local cache; MarkTab never contacts a site to fetch an icon, and the
+In the **Chrome build**, MarkTab displays bookmark icons through the browser's built-in favicon
+service (`chrome://favicon` / the extension-page `/_favicon/` endpoint). The icon is resolved by
+the browser from its own local cache; MarkTab never contacts a site to fetch an icon, and the
 interface falls back to a letter tile when resolution fails. This is why MarkTab needs no host
 permission.
+
+The **Firefox build** has neither that permission nor the endpoint, so the extension page
+requests `https://<host>/favicon.ico` from the site itself (`http` bookmarks are requested over
+`https`; other schemes are never requested). That request carries no bookmark titles, folder
+names or other MarkTab data — the site sees one ordinary icon request from this machine — and a
+letter tile replaces it when no icon can be loaded. Switching icons off in Settings stops these
+requests entirely.
 
 ## Remote code
 
@@ -168,6 +185,10 @@ MarkTab requests exactly five permissions, each tied to verifiable behaviour:
 
 MarkTab does not request `tabs` (which would expose the URL of every open tab), nor any host
 permission, optional permission or content-script access.
+
+The Firefox build requests only `bookmarks`, `storage` and `activeTab`: Firefox has no
+`favicon` or `search` permission to grant, the icon is fetched from the site as described
+above, and `search` is not used by the code.
 
 ## Upgrading from MarkTab 2.x
 

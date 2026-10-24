@@ -3,7 +3,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { openUrl } from '@/core/appearance';
 import { refreshBookmarksNow } from '@/core/bookmarks/store';
-import { createBookmark, readActivePage, type CurrentPage } from '@/core/platform/bookmarks';
+import { canOpenBookmarkManager, createBookmark, readActivePage, type CurrentPage } from '@/core/platform/bookmarks';
 import { getChrome, getTabsApi, runtimeUrl } from '@/core/platform/chrome';
 import { settings, updateSettings } from '@/core/settings/store';
 import { bootstrapState } from '@/core/state/bootstrap';
@@ -342,17 +342,19 @@ export function PopupApp(): JSX.Element {
           >
             {t('popup.openNewTab')}
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="externalLink"
-            onClick={() => {
-              openManager();
-              closePopup();
-            }}
-          >
-            {t('popup.manage')}
-          </Button>
+          {canOpenBookmarkManager() ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="externalLink"
+              onClick={() => {
+                openManager();
+                closePopup();
+              }}
+            >
+              {t('popup.manage')}
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             size="sm"

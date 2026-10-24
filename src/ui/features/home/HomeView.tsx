@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import { indexStatus, reloadBookmarks } from '@/core/bookmarks/store';
+import { canOpenBookmarkManager } from '@/core/platform/bookmarks';
 import { settings } from '@/core/settings/store';
 import { pinnedItems, pinnedPreview, recentItems, recentPreview, rootFolderCards } from '@/core/state/selectors';
 import { clockReading, greetingFor } from '@/core/util/time';
@@ -80,8 +81,9 @@ export function HomeView(): JSX.Element {
         <HomeEmpty
           title={t('folders.empty.title')}
           description={t('folders.empty.description')}
-          actionLabel={t('settings.openManager')}
-          onAction={openManager}
+          {...(canOpenBookmarkManager()
+            ? { actionLabel: t('settings.openManager'), onAction: openManager }
+            : {})}
         />
       ) : null}
 
@@ -153,9 +155,11 @@ export function HomeView(): JSX.Element {
             title={t('home.section.folders')}
             meta={folderCards.length > 0 ? itemCountLabel(folderCards.length) : undefined}
             action={
-              <Button size="sm" variant="ghost" icon="folder" onClick={openManager}>
-                {t('settings.openManager')}
-              </Button>
+              canOpenBookmarkManager() ? (
+                <Button size="sm" variant="ghost" icon="folder" onClick={openManager}>
+                  {t('settings.openManager')}
+                </Button>
+              ) : undefined
             }
           />
           {folderCards.length === 0 ? (

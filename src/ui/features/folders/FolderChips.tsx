@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import type { FolderEntry } from '@/core/bookmarks/types';
+import { canOpenBookmarkManager } from '@/core/platform/bookmarks';
 import { t } from '@/locales';
 import { openManager } from '@/ui/actions/links';
 import { IconButton } from '@/ui/components/Button';
@@ -40,13 +41,17 @@ export function FolderChips({
       : { id: 'hide', label: t('folders.hide'), icon: 'eyeOff', onSelect: () => onHide(folder) };
     return [
       item,
-      {
-        id: 'manager',
-        label: t('action.openManager'),
-        icon: 'folderMove',
-        newGroup: true,
-        onSelect: () => openManager(),
-      },
+      ...(canOpenBookmarkManager()
+        ? [
+            {
+              id: 'manager',
+              label: t('action.openManager'),
+              icon: 'folderMove',
+              newGroup: true,
+              onSelect: () => openManager(),
+            } satisfies MenuItemSpec,
+          ]
+        : []),
     ];
   };
 

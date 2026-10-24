@@ -92,8 +92,9 @@ export function HomeSkeleton({ rows }: HomeSkeletonProps): JSX.Element {
 export interface HomeEmptyProps {
   title: string;
   description: string;
-  actionLabel: string;
-  onAction: () => void;
+  /** Omitted where the browser has no bookmark manager to open (Firefox). */
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export function HomeEmpty({ title, description, actionLabel, onAction }: HomeEmptyProps): JSX.Element {
@@ -103,9 +104,11 @@ export function HomeEmpty({ title, description, actionLabel, onAction }: HomeEmp
       title={title}
       description={description}
       action={
-        <Button variant="primary" icon="externalLink" onClick={onAction}>
-          {actionLabel}
-        </Button>
+        actionLabel && onAction ? (
+          <Button variant="primary" icon="externalLink" onClick={onAction}>
+            {actionLabel}
+          </Button>
+        ) : undefined
       }
     />
   );

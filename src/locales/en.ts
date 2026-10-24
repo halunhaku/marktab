@@ -220,7 +220,7 @@ export const en = {
 
   'error.bookmarks.title': 'Bookmarks are unavailable',
   'error.bookmarks.description':
-    'MarkTab needs the bookmarks permission to read your bookmarks. Re-enable it on chrome://extensions and reload this page.',
+    'MarkTab needs the bookmarks permission to read your bookmarks. Re-enable MarkTab in the browser\'s extension manager, then reload this page.',
   'error.title': 'Something went wrong',
   'error.retry': 'Try again',
 

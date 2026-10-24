@@ -28,14 +28,25 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
 ## Extension rules
 
 - Maintain MV3 compatibility. The manifest is `public/manifest.json` (Vite copies it verbatim
-  into `dist/extension`); there is no second manifest to keep in sync.
+  into `dist/extension`); there is no second hand-maintained manifest. The Firefox build's
+  `dist/firefox/manifest.json` is derived at build time by `scripts/firefox-manifest.mjs` from
+  that same file — never edit it by hand, and keep the transform's guards intact.
 - **Permissions stay exactly `bookmarks`, `favicon`, `search`, `storage`, `activeTab`.** No
   `host_permissions`, no `optional_permissions`, no content scripts, no `tabs` permission.
   `activeTab` is only for the user-triggered "bookmark the current page" popup action.
+- The Firefox build requests only `bookmarks`, `storage` and `activeTab`: Firefox has no
+  `favicon` or `search` permission, and the icon is fetched from the bookmark's own host
+  (`https://<host>/favicon.ico`) instead of the browser's local resolver. That single request is
+  why the Firefox copy in `README.md`/`PRIVACY_POLICY.md` names it explicitly while the Chrome
+  claim stays "no network request" (ADR-025).
 - Adding a permission is a product decision, not an implementation detail: it requires an ADR
   in `docs/decisions/README.md`, and an update to the permission table in `README.md`,
   `PRIVACY_POLICY.md`, `CHROME_STORE_SUBMISSION.md` and `AGENTS.md` (this file).
-- `scripts/validate-release.mjs` enforces exactly five permissions, an empty
+- `scripts/validate-firefox.mjs` enforces the Firefox shape instead: no `service_worker`,
+  `background.scripts` as a module event page, `browser_specific_settings.gecko` with the fixed
+  id and `strict_min_version` 112, exactly three permissions, and the same privacy/payload rules
+  from `scripts/extension-rules.mjs`. `scripts/validate-release.mjs` enforces exactly five
+  permissions, an empty
   `host_permissions`/`optional_permissions`, no `content_scripts`, no permissive
   `content_security_policy.extension_pages` (the manifest declares no CSP, so MV3's default
   `script-src 'self'` applies), the three entry names (`chrome_url_overrides.newtab`,
@@ -156,6 +167,10 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
   There are no UI component tests by design — the layering is ADR-017: unit for pure logic,
   `node --test` for the release tooling, Playwright for the behaviour that only exists in a
   real browser.
+- **Before handing out the Firefox build: `npm run check:firefox`** — build `dist/firefox`,
+  validate it and package `dist/marktab-firefox-<version>.zip`, then load it in a real Firefox
+  (`FIREFOX.md` lists the checks). It is deliberately outside `release:check`: the Chrome store
+  gate must not depend on the Firefox package.
 - Before uploading, load the unpacked build from `dist/extension` and exercise: new tab paint,
   palette search, pin/unpin, hidden-folder recovery, theme switch, popup stats, and "bookmark
   the current page".
@@ -172,6 +187,9 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
   `scripts/landing-screenshots.test.mjs`; when `npm run screenshots` renames or drops a file, keep
   that map and the test in step. Changing the worker does nothing until it is deployed, and the
   test cannot see the deployed copy.
+- The Firefox build is local-only: `dist/firefox` and `dist/marktab-firefox-<version>.zip`, loaded
+  through `about:debugging`. There is no AMO publisher, no signing step and no `release.yml`
+  branch for it; adding one is a product decision, not a build detail.
 - **The Chrome Web Store is the only store MarkTab publishes to.** Do not add a second store
   publisher, a second set of store credentials or a second branch in `release.yml`: the
   Microsoft Edge Add-ons pipeline was deliberately removed, and

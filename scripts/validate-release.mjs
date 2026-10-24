@@ -1,6 +1,17 @@
-import { readFile, access, readdir, stat } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  ALLOWED_PERMISSIONS,
+  BUDGETS,
+  FORBIDDEN_SCRIPT_PATTERNS,
+  HTML_RULES,
+  REQUIRED_ICON_SIZES,
+  REQUIRED_RUNTIME_FILES,
+  exists,
+  readJson,
+  readText,
+  walk,
+} from './extension-rules.mjs';
 
 /**
  * Pre-release validation for MarkTab 3.
@@ -8,77 +19,15 @@ import path from 'node:path';
  * Runs against the *built* extension in `dist/extension` (run `npm run build`
  * first) plus the repository documentation. Everything checked here is a store
  * requirement, a privacy claim we make in our own copy, or a performance budget we
- * committed to — nothing is checked "just because".
+ * committed to — nothing is checked "just because". The rules shared with the
+ * Firefox build live in `scripts/extension-rules.mjs`.
  */
 
 const root = process.cwd();
 const extensionDir = path.join(root, 'dist', 'extension');
 
-const REQUIRED_RUNTIME_FILES = [
-  'manifest.json',
-  'newtab.html',
-  'popup.html',
-  'background.js',
-  'theme-boot.js',
-  'icons/icon16.png',
-  'icons/icon32.png',
-  'icons/icon48.png',
-  'icons/icon128.png',
-  '_locales/en/messages.json',
-  '_locales/zh_CN/messages.json',
-];
-
-const ALLOWED_PERMISSIONS = ['activeTab', 'bookmarks', 'favicon', 'search', 'storage'];
-const REQUIRED_ICON_SIZES = ['16', '32', '48', '128'];
-
-/** Budgets: a new tab page must stay small, and every byte is a cold start. */
-const BUDGETS = {
-  javascript: 420 * 1024,
-  css: 130 * 1024,
-  total: 1.2 * 1024 * 1024,
-};
-
-/** Strings that would contradict the privacy policy if they shipped. */
-const FORBIDDEN_SCRIPT_PATTERNS = [
-  { pattern: /\beval\s*\(/, message: 'uses eval(); MV3 forbids remote/dynamic code.' },
-  { pattern: /new\s+Function\s*\(/, message: 'uses new Function().' },
-  { pattern: /document\.write\s*\(/, message: 'uses document.write().' },
-  { pattern: /XMLHttpRequest/, message: 'uses XMLHttpRequest; MarkTab makes no network requests of its own.' },
-  { pattern: /\bfetch\s*\(/, message: 'calls fetch(); MarkTab must never contact a server.' },
-  { pattern: /google-analytics|googletagmanager|sentry|mixpanel|posthog|amplitude/i, message: 'contains analytics/telemetry code.' },
-  { pattern: /sourceMappingURL/, message: 'references a source map; production builds ship without maps.' },
-];
-
 const errors = [];
 const warnings = [];
-
-async function exists(target) {
-  try {
-    await access(target, constants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function readText(target) {
-  return readFile(target, 'utf8');
-}
-
-async function readJson(target) {
-  return JSON.parse(await readText(target));
-}
-
-async function walk(dir, prefix = '') {
-  const entries = await readdir(dir, { withFileTypes: true });
-  const files = [];
-  for (const entry of entries) {
-    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) files.push(...(await walk(path.join(dir, entry.name), relative)));
-    else files.push(relative);
-  }
-  return files;
-}
 
 if (!(await exists(extensionDir))) {
   console.error('Release validation failed:');
@@ -182,11 +131,9 @@ for (const localeFile of ['_locales/en/messages.json', '_locales/zh_CN/messages.
 
 for (const file of files.filter((name) => name.endsWith('.html'))) {
   const html = await readText(path.join(extensionDir, file));
-  if (/<script\b(?![^>]*\bsrc=)[^>]*>/i.test(html)) errors.push(`${file} contains an inline script block.`);
-  if (/<script\b[^>]*\bsrc=["']https?:\/\//i.test(html)) errors.push(`${file} loads a remote script.`);
-  if (/\son[a-z]+\s*=/i.test(html)) errors.push(`${file} contains an inline event handler.`);
-  if (/javascript:/i.test(html)) errors.push(`${file} contains a javascript: URL.`);
-  if (/<link\b[^>]*\bhref=["']https?:\/\//i.test(html)) errors.push(`${file} loads a remote stylesheet.`);
+  for (const { pattern, message } of HTML_RULES) {
+    if (pattern.test(html)) errors.push(`${file} ${message}`);
+  }
   if (!/\btype=["']module["']/.test(html)) errors.push(`${file} does not load its bundle as a module.`);
 }
 

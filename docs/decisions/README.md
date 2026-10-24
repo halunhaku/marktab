@@ -837,3 +837,42 @@ in `src/**`, `--shadow-1` and `--shadow-2` are `none`, and the only `transition`
 left in a module animate `opacity` — a hover, a press or a focus change paints on the same
 frame it happens, with no transition at all. The cost is that overlays can no longer imply
 depth through blur, so the scrim (28% warm ink light / 64% dark) carries it on its own.
+
+---
+
+## ADR-025 — A Firefox build derived from the Chrome manifest, not a second codebase
+
+**Status:** accepted (2026-10)
+
+**Context.** MarkTab ships MV3 for Chrome. Firefox supports `chrome_url_overrides.newtab`, the
+`bookmarks`/`storage`/`activeTab` permissions and the `chrome.*` namespace, so the UI and the
+domain core run there unchanged — but it has no `background.service_worker` (bug 1573659), no
+`favicon` permission and no extension-page `/_favicon/` resolver, and no document URL that opens
+its bookmark manager. A second source tree would double every future fix; two hand-maintained
+manifests would drift on the first release.
+
+**Decision.** `public/manifest.json` stays the only hand-maintained manifest and `dist/extension`
+stays the only store payload. `MARKTAB_TARGET=firefox` switches the same Vite build to
+`dist/firefox` with the `firefox112` ES target, and `scripts/firefox-manifest.mjs` derives the
+Firefox manifest from the Chrome one (event page instead of a service worker, three permissions,
+a fixed `browser_specific_settings.gecko.id` required by `storage.sync`, minimum version 112).
+Runtime differences are decided once, in the platform layer: `isFirefoxRuntime()` reads the
+`moz-extension://` scheme, `faviconUrl()` returns the site's own `https://<host>/favicon.ico`
+there, and the bookmark-manager entry is hidden because Firefox has no page to open.
+
+**Alternatives.**
+- *A single manifest for both browsers* — Chrome rejects `background.scripts` and unknown
+  permissions; Firefox ignores the service worker and would prompt for permissions that do
+  nothing.
+- *Keep the `favicon`/`search` permissions in the Firefox manifest* — Firefox has neither, so
+  the prompt would promise capability the build does not have.
+- *Persist fetched icons in extension storage* — it puts browsing history (hosts) in storage for
+  a marginal win; the browser's HTTP cache already covers repeat visits.
+- *Publish to AMO* — out of scope: it needs an account, signing and a second release pipeline.
+
+**Consequences.** The Firefox package is a local, temporary load: `npm run check:firefox` builds,
+validates and zips it, and `FIREFOX.md` documents the install. Its site-icon request is the only
+network flow the project adds, and `README.md`/`PRIVACY_POLICY.md` state it next to the Chrome
+claim instead of weakening the Chrome one. `scripts/extension-rules.mjs` holds the privacy and
+payload rules both validators enforce, so the Firefox package cannot ship a pattern the Chrome
+gate would reject.
