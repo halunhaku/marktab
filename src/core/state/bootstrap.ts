@@ -49,6 +49,8 @@ async function readLegacyPayload(): Promise<Record<string, unknown>> {
  *  - only ever writes the two namespaced v3 keys;
  *  - never deletes or rewrites a legacy key;
  *  - never touches browser bookmarks;
+ *  - never seeds defaults over state that another context committed while this
+ *    one was still reading (the worker and a page bootstrap concurrently);
  *  - idempotent: a second call returns the first result instead of re-migrating.
  */
 export function bootstrapState(): Promise<BootstrapResult> {
@@ -96,24 +98,38 @@ export function bootstrapState(): Promise<BootstrapResult> {
     }
 
     // Fill in whichever half is missing — and only that half, so a value that
-    // already exists is never replaced.
+    // already exists is never replaced. "Missing" comes from the reads at the top,
+    // and the worker and a page bootstrap concurrently: the other context can
+    // commit its own state in between, so each key is re-read immediately before
+    // its seed write and anything that appeared is adopted. Seeding over it would
+    // replace a committed migration with defaults.
     if (!migrated && dataMissing) {
-      const fresh: UserData = {
-        schema: 1,
-        pins: [],
-        recent: [],
-        migration: {
-          source: 'fresh',
-          at: Date.now(),
-          items: { pins: 0, recent: 0, foldered: 0 },
-        },
-      };
-      replaceUserData(fresh);
-      await flushUserData();
+      const lateData = await readKey<unknown>('local', DATA_KEY);
+      if (lateData.value !== undefined) {
+        await loadUserData();
+      } else {
+        const fresh: UserData = {
+          schema: 1,
+          pins: [],
+          recent: [],
+          migration: {
+            source: 'fresh',
+            at: Date.now(),
+            items: { pins: 0, recent: 0, foldered: 0 },
+          },
+        };
+        replaceUserData(fresh);
+        await flushUserData();
+      }
     }
     if (!migrated && settingsMissing) {
-      settings.value = cloneDefaults();
-      await persistSettingsNow();
+      const lateSettings = await readKey<unknown>('sync', SETTINGS_KEY);
+      if (lateSettings.value !== undefined) {
+        await loadSettingsFromStorage();
+      } else {
+        settings.value = cloneDefaults();
+        await persistSettingsNow();
+      }
     }
 
     markUserDataHydrated();

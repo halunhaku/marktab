@@ -60,6 +60,18 @@ export const test = base.extend<ExtensionFixtures>({
       locale: 'en-US',
       viewport: { width: 1440, height: 900 },
     });
+    // A fresh profile installs the extension, and the install handler opens a new
+    // tab page of its own (`chrome.tabs.create` in the worker). That tab is no
+    // test's subject, and left alone it loads the whole app and runs a second
+    // `bootstrapState()` — a writer of the v3 keys that can land in the middle of
+    // a test's seeding, leaving it reading defaults instead of the state it just
+    // planted (CI run 40152091867). Close it as its target appears, before its
+    // script runs: every page a test wants, it opens itself.
+    context.on('page', (page) => {
+      const url = page.url();
+      if (!url.startsWith('chrome-extension://') || !url.endsWith(`/${NEW_TAB_PAGE}`)) return;
+      void page.close().catch(() => undefined);
+    });
     try {
       await use(context);
     } finally {
@@ -197,10 +209,18 @@ export const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 /**
  * Waits until the service worker's own startup bootstrap has written its state.
  *
- * The worker runs `bootstrapState()` the moment it starts, which on a fresh
- * profile writes default settings. A test that plants state before that write
- * lands can have it overwritten, so anything that seeds storage first should wait
- * here — otherwise the assertion races the worker.
+ * The worker runs `bootstrapState()` the moment it starts — on a fresh profile
+ * that is a cold MV3 start that takes a few hundred milliseconds — and it writes
+ * the settings key at the very end, after every read and every migration
+ * decision. A test that plants state before that write lands can have it
+ * overwritten, so anything that seeds storage first must wait here; otherwise the
+ * assertion races the worker.
+ *
+ * Its key is a sound signal only because the `context` fixture closes the tab the
+ * install handler opens: with no page of its own open, the worker is the only
+ * context that writes `marktab:settings:v3`, so the key appearing means the
+ * worker's bootstrap is past its last write. A page bootstrapping concurrently
+ * writes the same key, and waiting on it then proves nothing.
  */
 export async function settleWorkerBoot(worker: Worker): Promise<void> {
   await expect

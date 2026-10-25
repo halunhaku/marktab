@@ -4,7 +4,8 @@ import { hasLegacyPayload, migrateLegacyState } from '@/core/settings/migrate';
 import { settingsNotice, settings, userData, userDataWriteError } from '@/core/state/signals';
 import { flushSettings, updateSettings } from '@/core/settings/store';
 import { flushUserData, pinFor } from '@/core/userdata/store';
-import { DATA_KEY, SETTINGS_KEY } from '@/core/settings/types';
+import { DATA_KEY, SETTINGS_KEY, cloneDefaults } from '@/core/settings/types';
+import type { UserData } from '@/core/userdata/model';
 import { createFakeChrome, flushMicrotasks } from './helpers/fakes';
 
 /**
@@ -77,6 +78,62 @@ describe('bootstrapState never overwrites state it already has', () => {
     expect(settings.value.theme).toBe('dark');
     expect(userData.value.pins.map((pin) => pin.url)).toEqual(['https://legacy.example/']);
     expect(chrome.storage.sync.data['markTabSettings']).toEqual(V2_LEGACY);
+  });
+
+  it('adopts state another context committed while it was still reading', async () => {
+    // The worker and a page bootstrap concurrently, and they write the same two
+    // keys. A bootstrap that decided "both halves are missing" from reads taken a
+    // moment earlier must not seed defaults over a migration the other context
+    // committed in between — the seed path re-reads first and adopts what it finds.
+    const chrome = createFakeChrome();
+    chrome.install();
+    const committedSettings = { ...cloneDefaults(), theme: 'dark' as const };
+    const committedData: UserData = {
+      schema: 1,
+      pins: [{ url: 'https://other.example/', title: 'Other', addedAt: 1, order: 0 }],
+      recent: [],
+      migration: { source: 'legacy:markTabSettings', at: 1, items: { pins: 1, recent: 0, foldered: 0 } },
+    };
+
+    // Hold the very first read of each area on the value it saw, then let the
+    // other context commit before that read resolves: the bootstrap's "missing"
+    // decision is stale exactly the way a slow cold start makes it stale.
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const staleFirstRead = (area: 'sync' | 'local'): void => {
+      const real = chrome.storage[area].get;
+      let held = false;
+      chrome.storage[area].get = vi.fn(async (keys) => {
+        const snapshot = await real(keys);
+        if (!held) {
+          held = true;
+          await gate;
+        }
+        return snapshot;
+      });
+    };
+    staleFirstRead('sync');
+    staleFirstRead('local');
+
+    const pending = bootstrapState();
+    await flushMicrotasks();
+    chrome.storage.sync.data[SETTINGS_KEY] = committedSettings;
+    chrome.storage.local.data[DATA_KEY] = committedData;
+    release();
+    const result = await pending;
+
+    expect(result.migrated).toBe(false);
+    // Nothing was seeded over the state that appeared mid-bootstrap...
+    expect(chrome.storage.sync.data[SETTINGS_KEY]).toEqual(committedSettings);
+    expect(chrome.storage.local.data[DATA_KEY]).toMatchObject({
+      pins: [{ url: 'https://other.example/' }],
+      migration: { source: 'legacy:markTabSettings' },
+    });
+    // ...and this context adopted it instead of keeping its own defaults.
+    expect(settings.value.theme).toBe('dark');
+    expect(userData.value.pins.map((pin) => pin.url)).toEqual(['https://other.example/']);
   });
 
   it('does not write when a storage read failed', async () => {

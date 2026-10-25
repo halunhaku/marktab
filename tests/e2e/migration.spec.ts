@@ -39,16 +39,16 @@ test.describe('legacy migration', () => {
     // The worker bootstraps itself the moment it starts; wait for that write to
     // land so this setup is unambiguously the last writer, then clear MarkTab's
     // own state and plant a v2 profile. The next bootstrap has to migrate.
-    await expect
-      .poll(async () => Boolean(await readStored(worker, 'sync', SETTINGS_KEY)))
-      .toBe(true);
+    await settleWorkerBoot(worker);
     await resetMarkTabState(worker);
     await writeStored(worker, 'sync', { markTabSettings: LEGACY_PROFILE });
 
     const page = await openPage('newtab.html');
     await expect(page.getByRole('main')).toBeVisible();
 
-    // The first frame paints before storage answers, so wait for the write.
+    // The first frame paints before storage answers, so wait for the write: the
+    // migration path awaits both halves, and this page is the only writer left
+    // once the worker's own boot has settled above.
     await expect.poll(async () => Boolean(await readStored(worker, 'sync', SETTINGS_KEY))).toBe(true);
 
     const settings = await readStored<{
