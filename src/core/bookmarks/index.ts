@@ -54,9 +54,13 @@ export function buildIndex(
   const folderById = new Map<string, FolderEntry>();
   const rootIds: string[] = [];
 
+  // `getTree()` returns one synthetic root whose id is browser-specific
+  // (`0` in Chrome, `root________` in Firefox). Identify it by shape — a single
+  // node without a url — instead of by id, or Firefox's root becomes a folder of
+  // its own and every system folder moves one level down.
   const roots: RawBookmarkNode[] =
-    tree.length === 1 && tree[0]?.id === ROOT_PARENT_ID
-      ? (tree[0]?.children ?? [])
+    tree.length === 1 && tree[0] !== undefined && !tree[0].url
+      ? (tree[0].children ?? [])
       : tree.filter((node) => !node.url);
 
   const stack: Frame[] = [];

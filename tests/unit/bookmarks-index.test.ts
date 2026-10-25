@@ -169,6 +169,9 @@ describe('buildIndex', () => {
     });
   });
 
+  // `getTree()` always returns exactly one root, so a *lone* url-less node is
+  // that root (see the browser-shape tests below). A bare array of several
+  // top-level nodes is still accepted as-is.
   it('accepts a bare array of root nodes', () => {
     const bare = buildIndex([
       {
@@ -176,14 +179,21 @@ describe('buildIndex', () => {
         title: 'Bar',
         children: [{ id: '10', title: 'X', url: 'https://x.example/' }],
       },
+      { id: '2', title: 'Other', children: [] },
     ]);
-    expect(bare.rootIds).toEqual(['1']);
+    expect(bare.rootIds).toEqual(['1', '2']);
     expect(folder(bare, '1').parentId).toBeNull();
     expect(bookmark(bare, '10').path).toBe('Bar');
   });
 
   it('treats a node without a url as a folder, even when the url is empty', () => {
-    const sparse = buildIndex([{ id: '1', title: 'Sparse', children: [{ id: '10', title: 'X', url: '' }] }]);
+    const sparse = buildIndex([
+      {
+        id: '0',
+        title: '',
+        children: [{ id: '1', title: 'Sparse', children: [{ id: '10', title: 'X', url: '' }] }],
+      },
+    ]);
     expect(sparse.counts.bookmarks).toBe(0);
     expect(sparse.counts.folders).toBe(2);
   });
@@ -197,9 +207,16 @@ describe('isIndexEmpty', () => {
   });
 
   it('is false as soon as one bookmark or one folder exists', () => {
-    expect(isIndexEmpty(buildIndex([{ id: '1', title: 'Empty folder' }]))).toBe(false);
     expect(
-      isIndexEmpty(buildIndex([{ id: '1', title: 'Bar', children: [{ id: '10', title: 'X', url: 'https://x.example' }] }])),
+      isIndexEmpty(buildIndex([{ id: '0', title: '', children: [{ id: '1', title: 'Empty folder' }] }])),
+    ).toBe(false);
+    expect(
+      isIndexEmpty(
+        buildIndex([
+          { id: '1', title: 'Bar', children: [{ id: '10', title: 'X', url: 'https://x.example' }] },
+          { id: '2', title: 'Other', children: [] },
+        ]),
+      ),
     ).toBe(false);
   });
 });
@@ -312,5 +329,93 @@ describe('expandHiddenFolders', () => {
     expect([...expandHiddenFolders(index, ['11', '111', '11'])].sort()).toEqual(['11', '111']);
     expect([...expandHiddenFolders(index, ['nope'])]).toEqual(['nope']);
     expect(expandHiddenFolders(index, []).size).toBe(0);
+  });
+});
+
+/**
+ * Firefox reports one synthetic root whose id is `root________` and four system
+ * folders under it. Chrome reports the same shape with root id `0`. Both roots
+ * carry no url, so the root must be recognised by shape, not by id — otherwise
+ * Firefox's root becomes a folder of its own and every system folder drops a
+ * level.
+ */
+const FIREFOX_MENU: RawBookmarkNode = {
+  id: 'menu________',
+  title: 'Bookmarks Menu',
+  dateAdded: 100,
+  children: [{ id: '200', title: 'News', url: 'https://news.ycombinator.com/', dateAdded: 400 }],
+};
+
+const FIREFOX_TOOLBAR: RawBookmarkNode = {
+  id: 'toolbar_____',
+  title: 'Bookmarks Toolbar',
+  dateAdded: 110,
+  children: [
+    { id: '10', title: 'GitHub', url: 'https://github.com/', dateAdded: 500 },
+    {
+      id: '11',
+      title: 'Dev',
+      dateAdded: 200,
+      children: [{ id: '110', title: 'React', url: 'https://github.com/react', dateAdded: 700 }],
+    },
+  ],
+};
+
+const FIREFOX_UNFILED: RawBookmarkNode = {
+  id: 'unfiled_____',
+  title: 'Other Bookmarks',
+  dateAdded: 120,
+  children: [],
+};
+
+const FIREFOX_MOBILE: RawBookmarkNode = {
+  id: 'mobile______',
+  title: 'Mobile Bookmarks',
+  dateAdded: 130,
+  children: [],
+};
+
+const FIREFOX_TREE: RawBookmarkNode[] = [
+  {
+    id: 'root________',
+    title: '',
+    children: [FIREFOX_MENU, FIREFOX_TOOLBAR, FIREFOX_UNFILED, FIREFOX_MOBILE],
+  },
+];
+
+/** The same library as Chrome reports it: identical content, root id `0`. */
+const EQUIVALENT_CHROME_TREE: RawBookmarkNode[] = [
+  {
+    id: '0',
+    title: '',
+    children: [
+      { ...FIREFOX_MENU, id: '1', title: 'Bookmarks bar' },
+      { ...FIREFOX_TOOLBAR, id: '2', title: 'Other bookmarks' },
+      { ...FIREFOX_UNFILED, id: '3' },
+      { ...FIREFOX_MOBILE, id: '4' },
+    ],
+  },
+];
+
+describe('buildIndex across browser root shapes', () => {
+  const firefox = buildIndex(FIREFOX_TREE, NOW);
+  const chrome = buildIndex(EQUIVALENT_CHROME_TREE, NOW);
+
+  it('indexes a Firefox tree exactly like the equivalent Chrome tree', () => {
+    expect(firefox.counts).toEqual(chrome.counts);
+    expect(firefox.counts).toEqual({ bookmarks: 3, folders: 5 });
+  });
+
+  it('treats the Firefox synthetic root as the top level, not as one of its own folders', () => {
+    expect(firefox.rootIds).toEqual(['menu________', 'toolbar_____', 'unfiled_____', 'mobile______']);
+    expect(firefox.rootIds).not.toContain('root________');
+    expect(firefox.folderById.has('root________')).toBe(false);
+  });
+
+  it('keeps the system folders at depth 0 with their own paths', () => {
+    expect(folder(firefox, 'toolbar_____').depth).toBe(0);
+    expect(folder(firefox, 'toolbar_____').path).toBe('');
+    expect(folder(firefox, '11').path).toBe('Bookmarks Toolbar');
+    expect(folder(firefox, '11').depth).toBe(1);
   });
 });

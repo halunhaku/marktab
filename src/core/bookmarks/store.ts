@@ -63,27 +63,38 @@ const BOOKMARK_EVENTS = [
   'onMoved',
   'onChildrenReordered',
   'onImportBegan',
+  'onImportEnded',
 ] as const;
+
+type BookmarkEvent = (typeof BOOKMARK_EVENTS)[number];
 
 /**
  * Subscribes to browser bookmark mutations and rebuilds the index in the
  * background. Returns an unsubscribe function.
+ *
+ * The event set is not portable: Firefox implements none of
+ * `onChildrenReordered`, `onImportBegan` or `onImportEnded` (MDN compat data),
+ * so touching them unconditionally threw `undefined.addListener` inside the
+ * page's first effect and left the index empty. Every event is therefore
+ * optional, and only the ones that actually subscribed are unsubscribed.
  */
 export function startBookmarkSync(): () => void {
   const api = getBookmarksApi();
   if (!api) return () => {};
   const handler = (): void => scheduleReload();
+  const subscribed: BookmarkEvent[] = [];
   for (const event of BOOKMARK_EVENTS) {
-    api[event].addListener(handler);
+    const target = api[event];
+    if (typeof target?.addListener !== 'function') continue;
+    target.addListener(handler);
+    subscribed.push(event);
   }
-  const importEnded = api.onImportEnded;
-  if (importEnded) importEnded.addListener(handler);
   return () => {
     scheduleReload.cancel();
-    for (const event of BOOKMARK_EVENTS) {
-      api[event].removeListener(handler);
+    for (const event of subscribed) {
+      const target = api[event];
+      if (typeof target?.removeListener === 'function') target.removeListener(handler);
     }
-    if (importEnded) importEnded.removeListener(handler);
   };
 }
 
