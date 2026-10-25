@@ -213,7 +213,9 @@ contradicts the privacy claim on the store listing.
 
 ## ADR-011 — Resilience over cleverness in the release pipeline
 
-**Status:** accepted (2026-10)
+**Status:** accepted (2026-10); the store coupling in it is superseded by
+[ADR-026](#adr-026--a-tag-publishes-a-github-release-store-submission-is-a-separate-manual-workflow)
+(2026-10-25)
 
 **Context.** A release is published to a store with human review on the other side. v2 had a
 draft-based flow that could leave a half-published release if the store rejected the upload.
@@ -232,6 +234,11 @@ second store doubled the failure surface for a product that only needs one listi
 means re-running the tag with `publish_github_release_only` (Chrome already accepted the
 submission) instead of re-uploading to Chrome. No path exists that publishes a GitHub release
 for a build the store has not accepted.
+
+**Superseded in part (2026-10-25).** A GitHub-only release is a legitimate release: it has users
+and it carries the Firefox package, so withholding it until a store review finishes is the wrong
+coupling. ADR-026 removes the store from `release.yml` entirely, which also retires
+`publish_github_release_only` — no draft is ever held for a store verdict.
 
 ---
 
@@ -876,3 +883,53 @@ network flow the project adds, and `README.md`/`PRIVACY_POLICY.md` state it next
 claim instead of weakening the Chrome one. `scripts/extension-rules.mjs` holds the privacy and
 payload rules both validators enforce, so the Firefox package cannot ship a pattern the Chrome
 gate would reject.
+
+---
+
+## ADR-026 — A tag publishes a GitHub Release, store submission is a separate manual workflow
+
+**Status:** accepted (2026-10-25) — supersedes the store coupling in ADR-011
+
+**Context.** ADR-011 welded two independent decisions into one pipeline: a pushed `vX.Y.Z` tag
+built the extension, created a draft GitHub Release and *submitted the same zip to the Chrome Web
+Store*, publishing the draft only after the store API accepted the submission. Store review is
+asynchronous and can take days. That made the tag mean "also start a store review", so a release
+that was complete on the GitHub side could not be downloaded until a store decision landed, and
+"ship it to users" was impossible without also offering a version to Chrome. With the Firefox
+package now attached to releases, a release has value even when the store is not involved at
+all — that was exactly the v3.2.0 situation: Firefox support to distribute, store submission not
+yet wanted.
+
+**Decision.** Split the pipeline by decision, not by step:
+
+- `.github/workflows/release.yml` (tag push, or a manual retry of an existing tag) verifies the
+  version, runs tests, builds/validates/packages **both** targets, writes `dist/SHA256SUMS`,
+  creates a **draft** release, uploads `marktab-<version>.zip`, `marktab-firefox-<version>.zip`
+  and `SHA256SUMS`, then publishes the draft. It holds no store credential and calls no store
+  script.
+- `.github/workflows/publish-store.yml` (`workflow_dispatch` only) is the only store path. It
+  refuses a draft release, verifies the tag against the checked-out `package.json` +
+  `public/manifest.json`, downloads the Chrome zip **attached to that release** and submits it
+  with `npm run cws:publish`. It never rebuilds, so the store receives the byte-identical asset
+  users download.
+- The Release body is the `docs/release-log.md` entry for the tag
+  (`scripts/release-notes.mjs`), falling back to GitHub's generated notes, so the notes are
+  written once.
+
+**Alternatives.**
+- *A boolean input on one workflow (`skip_store`)* — the coupling returns the moment someone
+  forgets it, and the tag-triggered path still needs every store secret present.
+- *Rebuild inside the store workflow* — the deterministic zip would have to match by luck; a
+  changed toolchain on the default branch could submit bytes no one downloaded.
+- *Publish the release only after store acceptance (ADR-011 as written)* — blocks distribution on
+  a third party's review, and makes a storeless release impossible.
+- *Attach checksums only, no notes* — a release with two archives and no prose forces the reader
+  into `git log`.
+
+**Consequences.** A tag now always yields a downloadable release, and the store can be fed a
+version later (or never). The store step is idempotent only by discipline: it is manual and must
+be run once per version, and the operator confirms the dashboard state after a failure instead
+of re-running blindly. `publish_github_release_only` and the draft-holding recovery mode are gone
+with the coupling. `scripts/release-workflow.test.mjs` asserts both shapes — a tag workflow with
+no `cws:publish` or `secrets.CWS_*`, and a store workflow with no build step and no non-manual
+trigger — so the two decisions cannot quietly merge again.

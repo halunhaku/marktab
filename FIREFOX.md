@@ -18,6 +18,10 @@ npm install
 npm run check:firefox
 ```
 
+每个 GitHub Release 都附带 `marktab-firefox-<version>.zip`（与 Chrome 包、`SHA256SUMS` 并列），
+不想本地构建时直接从 Releases 页下载即可；`release.yml` 在打 tag 时执行的就是 `check:firefox`
+这三步（`build:firefox` → `validate:firefox` → `package:firefox`）。
+
 `check:firefox` 依次做三件事：
 
 | 命令 | 作用 |

@@ -302,26 +302,38 @@ Deliberate settings: `target: 'chrome114'`, `modulePreload.polyfill: false` and
 ```text
 npm run bump -- X.Y.Z    → package.json + public/manifest.json + README + CHROME_STORE_SUBMISSION + cloudflare worker
 npm run release:check    → typecheck → test → build → validate → package
-git tag vX.Y.Z           → .github/workflows/release.yml
+npm run check:firefox    → build:firefox → validate:firefox → package:firefox
+git tag vX.Y.Z           → .github/workflows/release.yml   (GitHub Release only)
+manual dispatch vX.Y.Z   → .github/workflows/publish-store.yml (Chrome Web Store only)
 ```
 
-`scripts/package-release.mjs` zips **exactly** `dist/extension` into `dist/marktab-<version>.zip`
-with sorted entries and a fixed timestamp (`SOURCE_DATE_EPOCH`, clamped to the ZIP epoch range
-[1980-01-01, 2107-12-31]) so two runs from the same sources are byte-identical — a store diff
-then answers "did the right build get published?". It deletes stale `marktab-X.Y.Z.zip` files
-first, refuses to package an empty or missing `dist/extension`, and uses PowerShell
-`System.IO.Compression` on Windows and `zip -X` elsewhere.
+`scripts/package-release.mjs` zips **exactly** one build directory into a versioned archive with
+sorted entries and a fixed timestamp (`SOURCE_DATE_EPOCH`, clamped to the ZIP epoch range
+[1980-01-01, 2107-12-31]) so two runs from the same sources are byte-identical — a diff then
+answers "did the right build get published?". `--target=firefox` packs `dist/firefox` into
+`dist/marktab-firefox-<version>.zip` instead of `dist/extension` into
+`dist/marktab-<version>.zip`. It deletes only its own target's stale archives first, refuses to
+package an empty or missing build directory, and uses PowerShell `System.IO.Compression` on
+Windows and `zip -X` elsewhere.
 
-`release.yml` verifies the tag against both version sources (`scripts/release-version.mjs`),
-runs tests/build/validate/package, creates a **draft** GitHub release with the zip attached,
-submits to the Chrome Web Store (`npm run cws:publish`), and only publishes the draft after that
-API call succeeds. Recovery mode: `publish_github_release_only` (Chrome already accepted the
-submission) — it never offers Chrome the same version twice (ADR-011). The Chrome Web Store is
-the only store in the pipeline: the Edge Add-ons publisher and its two recovery inputs were
-retired, and `CHROME_STORE_SUBMISSION.md#microsoft-edge--publishing-retired` records why and what
-a human still has to do in Partner Center. `.github/workflows/ci.yml` runs
-typecheck/test/build/validate on Node 22 plus a Playwright job that installs Chromium with
-`MARKTAB_E2E_CHANNEL=chromium`.
+`release.yml` verifies the tag against both version sources (`scripts/release-version.mjs`), runs
+tests, builds/validates/packages the Chrome target, then builds/validates/packages the Firefox
+target, writes `dist/SHA256SUMS`, creates a **draft** GitHub release, uploads
+`marktab-<version>.zip`, `marktab-firefox-<version>.zip` and `SHA256SUMS`, writes the body from
+the `docs/release-log.md` entry for that tag (`scripts/release-notes.mjs`, falling back to
+GitHub's generated notes) and publishes the draft last. It reads no store credential, so a tag
+produces a downloadable release whether or not the store is ready (ADR-026).
+
+`publish-store.yml` is the only store path and it is dispatched by hand. It refuses a draft
+release, verifies the tag against the checked-out version sources, downloads the attached
+`marktab-<version>.zip` and submits that exact asset with `npm run cws:publish` — it never
+rebuilds, so the store and the Releases page cannot drift apart.
+
+The Chrome Web Store is the only store in the pipeline: the Edge Add-ons publisher and its two
+recovery inputs were retired, and
+`CHROME_STORE_SUBMISSION.md#microsoft-edge--publishing-retired` records why and what a human
+still has to do in Partner Center. `.github/workflows/ci.yml` runs typecheck/test/build/validate
+on Node 22 plus a Playwright job that installs Chromium with `MARKTAB_E2E_CHANNEL=chromium`.
 
 ## 11. Testing strategy
 

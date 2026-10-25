@@ -13,7 +13,7 @@
   <code>Manifest V3</code>
   · <code>Chrome 114+</code>
   · <code>Preact 11</code>
-  · <code>v3.1.0</code>
+  · <code>v3.2.0</code>
 </p>
 
 ---
@@ -89,7 +89,7 @@ The build emits the whole extension to `dist/extension`. Then:
 4. Select the `dist/extension` folder — not the repository root, which contains TypeScript
    sources that no browser can load.
 
-For store installs, download `marktab-3.1.0.zip` from the GitHub release, unzip it to a
+For store installs, download `marktab-3.2.0.zip` from the GitHub release, unzip it to a
 permanent folder, and load that folder unpacked.
 
 ### Firefox
@@ -102,7 +102,10 @@ npm run check:firefox   # build + validate + package into dist/firefox and dist/
 ```
 
 Then open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** and pick
-`dist/firefox/manifest.json`. Firefox 112+ is required (module background scripts). The
+`dist/firefox/manifest.json` (or `dist/marktab-firefox-<version>.zip`). Every GitHub release
+attaches that zip as `marktab-firefox-<version>.zip`, next to the Chrome package and a
+`SHA256SUMS` file, so a release download needs no local build.
+Firefox 112+ is required (module background scripts). The
 Firefox build is unsigned and temporary — it disappears when Firefox restarts. It differs from
 the Chrome build in exactly three ways: `background.scripts` instead of a service worker, the
 three permissions `bookmarks`/`storage`/`activeTab`, and site icons fetched from
@@ -143,7 +146,7 @@ are files, not a served app.
 | `npm run release:check` | `typecheck && test && build && validate && package` — the full local gate. |
 | `npm run screenshots` | `node scripts/capture-store-assets.mjs` — recaptures `store-assets/` from the built extension. |
 | `npm run cws:publish -- <zip>` | Uploads the zip to the Chrome Web Store (credentials from env). |
-| `npm run bump -- 3.1.0` | Writes the new version into `package.json`, `public/manifest.json`, `README.md`, `CHROME_STORE_SUBMISSION.md` and `cloudflare/marktab-home-worker.js`. |
+| `npm run bump -- 3.2.0` | Writes the new version into `package.json`, `public/manifest.json`, `README.md`, `CHROME_STORE_SUBMISSION.md` and `cloudflare/marktab-home-worker.js`. |
 
 `npm run build` must run before `npm run validate`, `npm run package` or `npm run test:e2e`:
 all three consume `dist/extension`, and the validator fails fast with
@@ -262,30 +265,45 @@ A pushed `vX.Y.Z` tag is the release boundary; `package.json` and `public/manife
 already carry that version (`scripts/release-version.mjs` fails the run otherwise).
 
 ```bash
-npm run bump -- 3.1.0        # sync every version-bearing file
+npm run bump -- 3.2.0        # sync every version-bearing file, then write the release-log entry
 npm run release:check        # typecheck → tests → build → validate → package
-git add -A && git commit -m "release: v3.0.0"
-git tag v3.0.0 && git push origin HEAD && git push origin v3.0.0
+npm run check:firefox        # build + validate + package the Firefox target
+git add -A && git commit -m "release: v3.2.0"
+git tag v3.2.0 && git push origin HEAD && git push origin v3.2.0
 ```
 
-`.github/workflows/release.yml` then checks out the tag, verifies the version, runs tests,
-builds, validates, packages `dist/marktab-3.1.0.zip` from `dist/extension` (sorted entries and
-a fixed timestamp, so the archive is reproducible and a store diff is meaningful), creates a
-**draft** GitHub release, submits to the Chrome Web Store, and only then publishes the draft. A
-failure at the store step leaves the draft unpublished; recover with `workflow_dispatch` using
-`publish_github_release_only` (Chrome already accepted the submission) instead of re-uploading to
-Chrome (ADR-011).
+`.github/workflows/release.yml` then checks out the tag, verifies the version, runs tests, and
+packages **both** targets: `dist/marktab-3.2.0.zip` from `dist/extension` (sorted entries and a
+fixed timestamp, so the archive is reproducible and a diff is meaningful) and
+`dist/marktab-firefox-3.2.0.zip` from `dist/firefox`. It creates a **draft** GitHub release,
+uploads both zips plus a `SHA256SUMS` file, writes the body from the `docs/release-log.md` entry
+for that tag (falling back to GitHub's generated notes), and publishes the draft last — a
+failure at any step leaves it unpublished (ADR-026). **It never contacts a store.**
 
-**Chrome only.** MarkTab publishes to the Chrome Web Store and nowhere else. The Microsoft Edge
-Add-ons pipeline (the `edge:publish` script, its API client, the `EDGE_*` secrets and the
+**Store submission is a separate, manual action** (ADR-026):
+
+**Actions → Publish to Chrome Web Store → Run workflow**, enter the tag. That workflow refuses a
+draft release, verifies the tag against the checked-out `package.json` + `public/manifest.json`,
+downloads the `marktab-<version>.zip` already attached to the published release and submits it
+(`npm run cws:publish`). It never rebuilds, so the store receives the exact bytes users download;
+run it once per version. A tag release therefore ships to GitHub users whether or not the store
+is ready — which is the point of the split.
+
+The Firefox package attached to every release is the same unsigned build `FIREFOX.md` describes:
+load `dist/firefox/manifest.json` (or the zip) through `about:debugging`. There is no AMO
+publisher and no signing step.
+
+**No second store.** MarkTab publishes to the Chrome Web Store and nowhere else. The Microsoft
+Edge Add-ons pipeline (the `edge:publish` script, its API client, the `EDGE_*` secrets and the
 `release.yml` Edge steps and recovery inputs) was removed; the Edge listing itself still has to
 be withdrawn by hand in Partner Center, as
 [CHROME_STORE_SUBMISSION.md](./CHROME_STORE_SUBMISSION.md#microsoft-edge--publishing-retired)
 describes.
 
 Repository secrets: `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN`, `CWS_ITEM_ID`,
-`CWS_PUBLISHER_ID`. Store review is asynchronous and must be monitored in the Developer Dashboard.
-Per-release notes: [docs/release-log.md](./docs/release-log.md).
+`CWS_PUBLISHER_ID` — read only by the store workflow. Store review is asynchronous and must be
+monitored in the Developer Dashboard. Per-release notes:
+[docs/release-log.md](./docs/release-log.md).
 
 ## Documentation map
 

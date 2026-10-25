@@ -169,8 +169,9 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
   real browser.
 - **Before handing out the Firefox build: `npm run check:firefox`** — build `dist/firefox`,
   validate it and package `dist/marktab-firefox-<version>.zip`, then load it in a real Firefox
-  (`FIREFOX.md` lists the checks). It is deliberately outside `release:check`: the Chrome store
-  gate must not depend on the Firefox package.
+  (`FIREFOX.md` lists the checks). It stays outside `release:check` so the local Chrome gate
+  does not depend on the Firefox toolchain; `release.yml` runs both targets on a tag, and a
+  Firefox failure there stops the release before any draft exists.
 - Before uploading, load the unpacked build from `dist/extension` and exercise: new tab paint,
   palette search, pin/unpin, hidden-folder recovery, theme switch, popup stats, and "bookmark
   the current page".
@@ -187,9 +188,16 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
   `scripts/landing-screenshots.test.mjs`; when `npm run screenshots` renames or drops a file, keep
   that map and the test in step. Changing the worker does nothing until it is deployed, and the
   test cannot see the deployed copy.
-- The Firefox build is local-only: `dist/firefox` and `dist/marktab-firefox-<version>.zip`, loaded
-  through `about:debugging`. There is no AMO publisher, no signing step and no `release.yml`
-  branch for it; adding one is a product decision, not a build detail.
+- The Firefox build ships beside the Chrome one: `dist/firefox` and
+  `dist/marktab-firefox-<version>.zip`, loaded through `about:debugging`, and attached to every
+  GitHub Release. There is no AMO publisher and no signing step; adding one is a product
+  decision, not a build detail.
+- **A tag publishes a GitHub Release and nothing else** (ADR-026). `.github/workflows/release.yml`
+  must never call `npm run cws:publish`, must not reference a `secrets.CWS_*`, and must not
+  regain a `publish_github_release_only` input: store submission is
+  `.github/workflows/publish-store.yml`, dispatched by hand for a tag whose release is already
+  published, and it submits the zip attached to that release instead of rebuilding.
+  `scripts/release-workflow.test.mjs` asserts both shapes.
 - **The Chrome Web Store is the only store MarkTab publishes to.** Do not add a second store
   publisher, a second set of store credentials or a second branch in `release.yml`: the
   Microsoft Edge Add-ons pipeline was deliberately removed, and

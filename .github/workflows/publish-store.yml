@@ -1,0 +1,91 @@
+name: Publish to Chrome Web Store
+
+## Store submission is deliberately not part of `release.yml`: a pushed tag builds,
+## packages and publishes the GitHub Release, and nothing else. This workflow is the
+## only path that talks to the Chrome Web Store, it runs by hand, and it submits the
+## Chrome package already attached to a published Release — never a fresh build, so
+## the store receives the byte-identical asset users download.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing vX.Y.Z release tag whose marktab-<version>.zip is attached
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chrome-web-store
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Resolve release tag
+        id: release
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag must match vX.Y.Z." >&2
+            exit 1
+          fi
+          echo "tag=$REQUESTED_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${REQUESTED_TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the submitting branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify the checked-out version matches the tag
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: node scripts/release-version.mjs "$TAG"
+
+      - name: Download the released Chrome package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          IS_DRAFT=$(timeout 60s gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')
+          if [[ "$IS_DRAFT" != "false" ]]; then
+            echo "Release $TAG is not published; publish it before submitting to the store." >&2
+            exit 1
+          fi
+          mkdir -p dist
+          timeout 120s gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "marktab-$VERSION.zip" \
+            --dir dist
+          test -f "dist/marktab-$VERSION.zip"
+
+      - name: Submit to Chrome Web Store
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+        run: npm run cws:publish -- "dist/marktab-$VERSION.zip"
+
+      - name: Summarize store failure
+        if: failure()
+        run: |
+          {
+            echo "## Store submission stopped"
+            echo "The GitHub Release is unaffected: this workflow only reads its asset."
+            echo "Chrome review is asynchronous; confirm the submission state in the"
+            echo "Developer Dashboard before running this workflow again."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -7,33 +7,27 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Retry an existing vX.Y.Z tag release
+        description: Retry the GitHub Release for an existing vX.Y.Z tag
         required: true
         type: string
-      publish_github_release_only:
-        description: Publish draft only after Chrome Web Store acceptance is confirmed
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: write
 
 concurrency:
-  group: browser-store-release
+  group: release
   queue: max
   cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Resolve release tag
         id: release
         env:
           REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          RECOVERY_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_github_release_only || false }}
         run: |
           if [[ ! "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Release tag must match vX.Y.Z." >&2
@@ -41,50 +35,57 @@ jobs:
           fi
           echo "tag=$REQUESTED_TAG" >> "$GITHUB_OUTPUT"
           echo "version=${REQUESTED_TAG#v}" >> "$GITHUB_OUTPUT"
-          echo "recovery=$RECOVERY_REQUESTED" >> "$GITHUB_OUTPUT"
 
       - name: Check out release tag
-        if: steps.release.outputs.recovery != 'true'
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
           ref: refs/tags/${{ steps.release.outputs.tag }}
 
       - name: Set up Node.js
-        if: steps.release.outputs.recovery != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
-        if: steps.release.outputs.recovery != 'true'
         run: npm ci
 
       - name: Verify release version
-        if: steps.release.outputs.recovery != 'true'
         env:
           TAG: ${{ steps.release.outputs.tag }}
         run: node scripts/release-version.mjs "$TAG"
 
       - name: Run tests
-        if: steps.release.outputs.recovery != 'true'
         run: npm test
 
       - name: Build extension
-        if: steps.release.outputs.recovery != 'true'
         run: npm run build
 
       - name: Validate extension
-        if: steps.release.outputs.recovery != 'true'
         run: npm run validate
 
       - name: Package extension
-        if: steps.release.outputs.recovery != 'true'
         run: npm run package
 
+      - name: Build Firefox extension
+        run: npm run build:firefox
+
+      - name: Validate Firefox extension
+        run: npm run validate:firefox
+
+      - name: Package Firefox extension
+        run: npm run package:firefox
+
+      - name: Write checksums
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          cd dist
+          sha256sum "marktab-$VERSION.zip" "marktab-firefox-$VERSION.zip" > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Prepare draft GitHub Release
-        if: steps.release.outputs.recovery != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
@@ -96,39 +97,29 @@ jobs:
               echo "Existing release for $TAG is not a draft." >&2
               exit 1
             fi
+          elif node scripts/release-notes.mjs "$TAG" release-notes.md; then
+            # The notes come from the release-log entry, so the Release body is the
+            # same prose the repository records; a tag without an entry falls back
+            # to GitHub's generated notes instead of failing the release.
+            gh release create "$TAG" --verify-tag --draft --notes-file release-notes.md
           else
-            gh release create "$TAG" --verify-tag --draft
+            gh release create "$TAG" --verify-tag --draft --generate-notes
           fi
-          gh release upload "$TAG" "dist/marktab-$VERSION.zip" --clobber
-
-      - name: Publish to Chrome Web Store
-        if: steps.release.outputs.recovery != 'true'
-        env:
-          VERSION: ${{ steps.release.outputs.version }}
-          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
-          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
-        run: npm run cws:publish -- "dist/marktab-$VERSION.zip"
+          gh release upload "$TAG" \
+            "dist/marktab-$VERSION.zip" \
+            "dist/marktab-firefox-$VERSION.zip" \
+            "dist/SHA256SUMS" \
+            --clobber
 
       - name: Publish GitHub Release
-        if: steps.release.outputs.recovery == 'true' || success()
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
-          RECOVERY_ONLY: ${{ steps.release.outputs.recovery }}
         run: |
-          # Recovery mode skips every checkout above, so there is no .git for gh to
-          # infer the repository from: name it explicitly or gh fails with
-          # "fatal: not a git repository".
           IS_DRAFT=$(timeout 60s gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')
           if [[ "$IS_DRAFT" != "true" ]]; then
             echo "Existing release for $TAG is not an unpublished draft." >&2
             exit 1
-          fi
-          if [[ "$RECOVERY_ONLY" == "true" ]]; then
-            echo "Recovery mode: Chrome Web Store acceptance was confirmed by the operator."
           fi
           for attempt in 1 2 3; do
             if timeout 60s gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false; then
@@ -147,6 +138,6 @@ jobs:
           {
             echo "## Release stopped"
             echo "The draft remains unpublished if draft creation completed."
-            echo "Inspect the failed step and the Chrome Web Store dashboard before retrying the existing tag."
-            echo "Recovery mode skips the store submission and must only be used after the dashboard confirms acceptance."
+            echo "This workflow never contacts a store. Store submission is the separate"
+            echo "\"Publish to Chrome Web Store\" workflow, run by hand for an existing tag."
           } >> "$GITHUB_STEP_SUMMARY"

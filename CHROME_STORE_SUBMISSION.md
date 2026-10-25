@@ -1,6 +1,6 @@
 # MarkTab — Chrome Web Store submission
 
-Applies to **MarkTab 3.1.0** (`package.json` version, mirrored in `public/manifest.json`).
+Applies to **MarkTab 3.2.0** (`package.json` version, mirrored in `public/manifest.json`).
 The Chrome Web Store is the only store this extension ships to; see
 [Microsoft Edge — publishing retired](#microsoft-edge--publishing-retired).
 
@@ -129,7 +129,7 @@ MarkTab does not need.
 
 ## Release package
 
-`npm run package` (`scripts/package-release.mjs`) produces **`dist/marktab-3.1.0.zip`**, and the
+`npm run package` (`scripts/package-release.mjs`) produces **`dist/marktab-3.2.0.zip`**, and the
 ZIP contains exactly the contents of `dist/extension` — the same tree Playwright loads and the
 same tree `npm run validate` checks:
 
@@ -165,7 +165,7 @@ only ever zips `dist/extension`, so the way to keep them out is to keep them out
 
 ## Reviewer instructions (how to test)
 
-1. Unzip `marktab-3.1.0.zip` to a permanent folder.
+1. Unzip `marktab-3.2.0.zip` to a permanent folder.
 2. Open `chrome://extensions/`, enable **Developer mode**, click **Load unpacked**, and select
    that folder (the one containing `manifest.json`).
 3. Open a **new tab** — MarkTab replaces the new tab page (there is no options page; all
@@ -200,10 +200,17 @@ There is no account, no sign-in, no server component and no test credential requ
 ## Automated publishing (maintainers)
 
 The publisher uses the Chrome Web Store API V2; `CWS_PUBLISHER_ID` is required in every upload,
-status and publish request. A pushed `vX.Y.Z` tag triggers `.github/workflows/release.yml`:
-verify the tag against `package.json` + `public/manifest.json`, run tests, build, validate,
-package, create a **draft** GitHub release, upload, wait for the upload to succeed, submit for
-public review with `DEFAULT_PUBLISH`, then publish the draft once Chrome accepts the submission.
+status and publish request.
+
+**Two workflows, two decisions.** `.github/workflows/release.yml` runs on a pushed `vX.Y.Z` tag
+(or a manual retry of an existing tag) and builds, validates, packages and publishes the GitHub
+Release — Chrome package, Firefox package and `SHA256SUMS` — and never contacts a store.
+`.github/workflows/publish-store.yml` is the only path to the Chrome Web Store; it is dispatched
+by hand for a tag whose Release is already published, downloads the `marktab-<version>.zip`
+attached to that Release, and submits it for public review with `DEFAULT_PUBLISH`. It does not
+rebuild anything, so the store receives the byte-identical asset users download from the Release.
+Consequence of the split: a tag publishes a GitHub Release whether or not the store is ready,
+and the store can be fed a version that already shipped to users.
 
 ### One-time prerequisites
 
@@ -257,13 +264,18 @@ issues, pull requests, logs or chat.
 
 ### Retry and recovery
 
-- **Retry a failed tag release:** **Actions → Release → Run workflow**, enter the existing
-  `vX.Y.Z` tag. The workflow checks out that exact tag, rebuilds the deterministic ZIP, reuses
-  the draft release and replaces the same-named asset.
-- **Only the final publish step failed:** confirm in the Chrome Web Store Developer Dashboard
-  that the submission was accepted, then re-run with `publish_github_release_only`. That mode
-  requires an existing draft and skips the store API entirely. Do not use it when the submission
-  failed or is ambiguous.
+- **Retry a failed tag release (GitHub side):** **Actions → Release → Run workflow**, enter the
+  existing `vX.Y.Z` tag. The workflow checks out that exact tag, rebuilds both deterministic
+  ZIPs, reuses the draft release and replaces the same-named assets. A failure leaves the draft
+  unpublished, so nothing half-built is ever visible on the Releases page.
+- **Submit the store after the fact:** **Actions → Publish to Chrome Web Store → Run workflow**,
+  enter a tag whose Release is already published. It refuses a draft (the store must receive the
+  asset users can download), verifies the tag against the checked-out `package.json` +
+  `public/manifest.json` (`scripts/release-version.mjs`), downloads `marktab-<version>.zip` and
+  submits it. Run it once per version.
+- **The store step failed or is ambiguous:** confirm the submission state in the Chrome Web Store
+  Developer Dashboard before running the workflow again. The GitHub Release is untouched either
+  way — this workflow only reads its asset.
 
 Never invent a replacement version and never move an existing tag. Chrome Web Store review is
 asynchronous; monitor it in the Developer Dashboard and respond to feedback there.
@@ -278,7 +290,8 @@ Nothing of the Edge path is left in the repository: the Edge publisher (`scripts
 its API client (`scripts/edge-api.mjs`), their tests, the guide they came with
 (`EDGE_STORE_SUBMISSION.md`), the Edge npm script, the `EDGE_*` repository secrets the release
 workflow read, and the two Edge-only recovery inputs `workflow_dispatch` used to offer are all
-gone. `release.yml` publishes to the Chrome Web Store only, and
+gone. No workflow publishes to a second store: `release.yml` publishes the GitHub Release only,
+and `publish-store.yml` is the sole Chrome Web Store path.
 `scripts/release-workflow.test.mjs` fails if any of those inputs come back.
 
 How the withdrawal behaves, per Microsoft's own documentation
@@ -301,10 +314,10 @@ because nothing is published there any more. The `EDGE_PRODUCT_ID`, `EDGE_CLIENT
 
 ## Pre-submission checklist
 
-- [ ] `npm run bump -- 3.1.0` has run (version agrees across `package.json`, `public/manifest.json`, `README.md` and this file).
+- [ ] `npm run bump -- 3.2.0` has run (version agrees across `package.json`, `public/manifest.json`, `README.md` and this file).
 - [ ] `npm run release:check` passes locally (typecheck → test → build → validate → package).
-- [ ] `dist/marktab-3.1.0.zip` contains only the files listed under **Release package** above.
+- [ ] `dist/marktab-3.2.0.zip` contains only the files listed under **Release package** above.
 - [ ] The permissions table in `README.md`, `PRIVACY_POLICY.md`, `AGENTS.md` and this file still names exactly five permissions.
-- [ ] Screenshots recaptured from the 3.1.0 build (`store-assets/` shows the paper UI in light and dark).
+- [ ] Screenshots recaptured from the 3.2.0 build (`store-assets/` shows the paper UI in light and dark).
 - [ ] Listing claims match the extension's behaviour.
 - [ ] Manual test pass: new tab paint, palette search, pin/unpin, hidden-folder recovery, theme/density/motion, persistence, popup stats, "bookmark the current page", no network requests to developer hosts.
