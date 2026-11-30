@@ -118,16 +118,27 @@ function nextPinStamp(): number {
   return pinsStamp;
 }
 
+/**
+ * Reads one stored copy of the pin list.
+ *
+ * Two installs wrote this key before the stamp existed — as a bare array, and as
+ * an object without one — so a missing stamp is legal and means "oldest". A stamp
+ * that is present but unusable is not the same thing: a string, `NaN` or a
+ * negative would make the copy lose every comparison silently. The stamp only
+ * orders three copies of one list, so anything that is not a finite, non-negative
+ * number degrades to the oldest while every real value is taken as written.
+ */
 function normalizeSnapshot(raw: unknown): PinSnapshot | null {
-  if (typeof raw !== 'object' || raw === null) {
+  if (Array.isArray(raw)) {
     // A plain array is what a pre-mirror install wrote; treat it as oldest.
-    return Array.isArray(raw) ? { updatedAt: 0, pins: normalizeUserData({ pins: raw }).pins } : null;
+    return { updatedAt: 0, pins: normalizeUserData({ pins: raw }).pins };
   }
+  if (typeof raw !== 'object' || raw === null) return null;
   const record = raw as { updatedAt?: unknown; pins?: unknown };
   if (record.pins === undefined) return null;
-  const updatedAt = typeof record.updatedAt === 'number' && Number.isFinite(record.updatedAt)
-    ? record.updatedAt
-    : 0;
+  const stamp = record.updatedAt;
+  const updatedAt =
+    typeof stamp === 'number' && Number.isFinite(stamp) && stamp >= 0 ? stamp : 0;
   return { updatedAt, pins: normalizeUserData({ pins: record.pins }).pins };
 }
 

@@ -1107,29 +1107,64 @@ query — so the two paths cannot drift apart. `limit: 0` returns nothing instea
 
 ---
 
-## ADR-031 — Normalisation happens once per value
+## ADR-032 — One owner for the cross-tab subscriptions, and a modal that holds focus
 
-**Status:** accepted (2026-11) — enforces rule 1 of ADR-018
+**Status:** accepted (2026-11)
 
-**Context.** `buildIndex` called `hostOf(url)` twice per bookmark (`host` and `sHost`) and
-`toLowerCase()` on the same folder path once per **child** of that folder. `hostOf` is a
-`new URL()` parse, so a 20 000-bookmark library paid 40 000 parses and one identical path
-allocation per sibling — while ADR-018's own rule says every string the matcher needs is
-lower-cased exactly once.
+**Context.** `bootstrapState()` installs `watchSettings()` and `watchUserData()` and hands
+its caller a `dispose()`; `App.tsx` then called `watchUserData()` a second time on the same
+effect. Reading `browser.sync/data` three times and adding a second `onChanged` listener per
+key meant every storage event was handled twice, and the second listener was never removed.
+Separately, the palette declares `aria-modal="true"` — which promises the page underneath is
+inert — but never trapped `Tab`, so the ring walked straight into the rail and content column
+behind the scrim.
 
-**Decision.** A bookmark derives `host`/`sHost`, `title`/`sTitle` and `initials` from single
-locals, and a `Frame` carries `parentPathLower` so children inherit one lower-cased path.
-Deriving both fields from one value took a 20 000-entry build from 22.8 ms to 14.8 ms (~35%)
-with byte-identical output.
+**Decision.** `App` subscribes only what `bootstrapState` does not, calls the returned
+`dispose()` on unmount, and disposes immediately if the page unmounts mid-bootstrap (the
+await resolves after the effect already ran its cleanup). `CommandPalette` keeps `Tab` and
+`Shift+Tab` inside the panel, cycling the two focusable controls it has (the query field and
+the close button) — the rows are options of a combobox, not tab stops.
 
 **Alternatives.**
-- *Memoise `hostOf` in a module-level `Map`* — a cache with no eviction on the boot path, to
-  save a call that a local variable removes outright.
-- *Lower-case the path in each child frame* — that is the behaviour being removed: the value
-  is identical for every sibling, so it is computed where it changes.
+- *Drop `watchUserData` from `bootstrapState` and let the page own it* — the service worker
+  and the popup also bootstrap, so the subscriptions have to live where hydration does.
+- *Make the palette rows focusable* — a listbox with `aria-activedescendant` is driven from
+  its input; giving every row a tab stop contradicts that pattern and doubles the ring.
+- *Rely on `inert` on the background* — the shell is not a single container and the palette
+  renders above a scrim that a sibling surface owns.
 
-**Consequences.** `tests/unit/bookmarks-index.test.ts` asserts `sHost === host`, the
-`sInitials` a CJK title produces, and that a folder keeps its own path while its children get
-the joined one — so the shared-local refactor cannot silently change a field.
+**Consequences.** `tests/e2e/first-run.spec.ts` presses `Tab` four times and `Shift+Tab`
+once with the palette open and asserts the active element stays inside the dialog — the
+regression this fixes is only observable in a browser.
 
 ---
+
+## ADR-033 — Highlight ranges index the original string, not its lowercase copy
+
+**Status:** accepted (2026-11)
+
+**Context.** `highlightRanges` computed its offsets on `text.toLowerCase()` and returned
+them for `text`. That holds only while lower-casing preserves the length, which the default
+Unicode mapping does not guarantee: `İ` becomes `i` plus a combining dot, and `ẞ` folds to
+`ss`. Every range after such a character then pointed one or more codepoints late, so the
+palette emphasised the wrong letters — `İstanbul Rehberi` with the query `rehberi`
+highlighted `ehberi`.
+
+**Decision.** `foldForHighlight` folds the title one codepoint at a time, so `folded[i]` is
+a lower-cased `text[i]` and an offset found in the folded copy is valid in the source. A
+codepoint whose fold still disagrees in length makes the function return `null`, and the row
+renders unhighlighted rather than wrongly highlighted — matching still happens on the
+index's pre-lowered fields, so the row is found; only the emphasis is dropped.
+
+**Alternatives.**
+- *Map offsets back through a fold table* — a table per character to recover an offset the
+  per-codepoint fold never loses.
+- *Lower-case only ASCII and leave the rest* — makes the emphasis disagree with the matcher,
+  which folds the whole string.
+- *Use `String.prototype.normalize` and compare folded forms* — correct for equality and
+  unusable here: the palette needs offsets into the original string, not a verdict.
+
+**Consequences.** `tests/unit/bookmarks-search.test.ts` pins the `İstanbul` range to the
+original text, and a title whose match sits after such a character. The `null` branch is the
+honest failure mode: a title the folding cannot align is still searchable, just not
+emphasised.

@@ -5,7 +5,6 @@ import { reloadBookmarks, startBookmarkSync } from '@/core/bookmarks/store';
 import { settings, updateSettings } from '@/core/settings/store';
 import { bootstrapState } from '@/core/state/bootstrap';
 import { folderRows, stats } from '@/core/state/selectors';
-import { watchUserData } from '@/core/userdata/store';
 import { t } from '@/locales';
 import { IconButton } from '@/ui/components/Button';
 import { MenuHost } from '@/ui/components/Menu';
@@ -64,15 +63,24 @@ export function App(): JSX.Element {
     drawerWasOpen.current = drawerOpen.value;
   }, [drawerOpen.value, narrow.value]);
 
-  // Hydrate once, then keep the bookmark index and cross-tab state in sync.
+  // Hydrate once, then keep the bookmark index in sync. Cross-tab user-data
+  // subscriptions are owned by `bootstrapState()`, which installs them as part of
+  // hydration and hands back its `dispose`; subscribing here as well would run
+  // every `chrome.storage.onChanged` handler twice for the same key.
   useEffect(() => {
     const stopSync = startBookmarkSync();
-    const stopUserData = watchUserData();
     let cancelled = false;
+    let dispose: (() => void) | null = null;
     void bootstrapState()
-      .then(() => {
-        if (!cancelled) return reloadBookmarks();
-        return undefined;
+      .then((result) => {
+        // The page went away mid-bootstrap: release the subscriptions it just
+        // installed instead of leaking them for the life of the page.
+        if (cancelled) {
+          result.dispose();
+          return undefined;
+        }
+        dispose = result.dispose;
+        return reloadBookmarks();
       })
       .catch(() => {
         /* storage unavailable: the views surface the error state instead */
@@ -80,7 +88,7 @@ export function App(): JSX.Element {
     return () => {
       cancelled = true;
       stopSync();
-      stopUserData();
+      dispose?.();
     };
   }, []);
 

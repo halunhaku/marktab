@@ -368,3 +368,54 @@ describe('storage write failures are surfaced', () => {
     expect(stored.pins).toHaveLength(PIN_CAP);
   });
 });
+
+describe('pin snapshot stamps', () => {
+  it('treats an unusable stamp as the oldest copy instead of losing the comparison', async () => {
+    // A hand-edited or half-written record can carry a string or a negative
+    // stamp. Left as-is it compares as `NaN`, so the copy silently loses to
+    // whatever it should have beaten — including a stale mirror.
+    const chrome = createFakeChrome({
+      sync: {
+        [PINS_KEY]: {
+          updatedAt: 'yesterday',
+          pins: [{ url: 'https://synced.example/', title: 'Synced', addedAt: 1, order: 0 }],
+        },
+      },
+      local: {
+        [PINS_MIRROR_KEY]: {
+          updatedAt: 1_000,
+          pins: [{ url: 'https://mirrored.example/', title: 'Mirrored', addedAt: 1, order: 0 }],
+        },
+      },
+    });
+    chrome.install();
+
+    const loaded = await loadUserData();
+
+    // The mirror carries the only usable stamp, so it is the newer copy.
+    expect(loaded.pins.map((pin) => pin.url)).toEqual(['https://mirrored.example/']);
+  });
+
+  it('keeps a real stamp intact', async () => {
+    const chrome = createFakeChrome({
+      sync: {
+        [PINS_KEY]: {
+          updatedAt: 4_102_444_800_000,
+          pins: [{ url: 'https://later.example/', title: 'Later', addedAt: 1, order: 0 }],
+        },
+      },
+      local: {
+        [PINS_MIRROR_KEY]: {
+          updatedAt: 1_000,
+          pins: [{ url: 'https://older.example/', title: 'Older', addedAt: 1, order: 0 }],
+        },
+      },
+    });
+    chrome.install();
+
+    const loaded = await loadUserData();
+
+    expect(loaded.pins.map((pin) => pin.url)).toEqual(['https://later.example/']);
+    expect(loaded.adoptedFromLocal).toBe(false);
+  });
+});

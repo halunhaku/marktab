@@ -308,10 +308,34 @@ export interface HighlightRange {
   end: number;
 }
 
+/**
+ * A lower-cased copy of `text` that is positionally aligned with it, or `null`.
+ *
+ * `İ` and `ẞ` change length under `toLowerCase()` (`İ` becomes `i` + a combining
+ * dot), so a range computed on the lowered string would highlight the wrong
+ * characters — one offset late for every occurrence of such a character. Folding
+ * one codepoint at a time keeps `folded[i]` a lower-cased `text[i]`; a codepoint
+ * whose fold still disagrees in length is dropped from highlighting by returning
+ * `null`.
+ */
+function foldForHighlight(text: string): string | null {
+  const lowered = text.toLowerCase();
+  if (lowered.length === text.length) return lowered;
+  let folded = '';
+  for (const char of text) {
+    const lower = char.toLowerCase();
+    const piece = lower.length === char.length ? lower : lower[0];
+    if (piece === undefined || piece.length !== char.length) return null;
+    folded += piece;
+  }
+  return folded.length === text.length ? folded : null;
+}
+
 /** Case-insensitive ranges of `text` matched by `tokens`, merged and sorted. */
 export function highlightRanges(text: string, tokens: readonly string[]): HighlightRange[] {
   if (!text || tokens.length === 0) return [];
-  const hay = text.toLowerCase();
+  const hay = foldForHighlight(text);
+  if (hay === null) return [];
   const ranges: HighlightRange[] = [];
   for (const token of tokens) {
     if (!token) continue;

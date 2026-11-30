@@ -294,6 +294,9 @@ function buildModel(query: string): PaletteModel {
 
 /* ---- panel ------------------------------------------------------------- */
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 function PalettePanel(): JSX.Element {
   const query = useSignal(paletteInitialQuery());
   const selection = useSignal<string | null>(null);
@@ -369,6 +372,25 @@ function PalettePanel(): JSX.Element {
         event.preventDefault();
         selection.value = (event.key === 'Home' ? list.at(0) : list.at(-1))?.key ?? null;
         armed.value = true;
+        return;
+      }
+
+      if (event.key === 'Tab') {
+        // The palette is a modal surface (`aria-modal`) whose rows never take
+        // focus, so the only things Tab can reach are the field and the close
+        // button. Without this the ring continued into the page underneath, which
+        // is exactly the background content the modal is supposed to be covering.
+        event.preventDefault();
+        const panelEl = panel.current;
+        if (!panelEl) return;
+        const items = [...panelEl.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+          (element) => element.offsetParent !== null,
+        );
+        const active = document.activeElement;
+        const index = items.indexOf(active as HTMLElement);
+        if (items.length === 0) return;
+        const next = index < 0 ? 0 : (index + (event.shiftKey ? -1 : 1) + items.length) % items.length;
+        items[next]?.focus();
         return;
       }
 

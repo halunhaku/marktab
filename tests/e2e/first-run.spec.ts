@@ -169,6 +169,28 @@ test.describe('first run', () => {
     await expect(query).toHaveCount(0);
   });
 
+  test('keeps Tab inside the palette while it is open', async ({ newTab }) => {
+    // `aria-modal` promises that the page behind the palette is unreachable. The
+    // rows never take focus, so the ring is the field and the close button; it
+    // used to leave for the rail and the content column underneath.
+    await newTab.keyboard.press(`${MOD}+k`);
+    const query = newTab.getByRole('combobox', { name: 'Search bookmarks' });
+    await expect(query).toBeFocused();
+
+    const inside = async (): Promise<boolean> =>
+      newTab.evaluate(() => {
+        const panel = document.querySelector('[role="dialog"]');
+        return panel !== null && document.activeElement !== null && panel.contains(document.activeElement);
+      });
+
+    for (let step = 0; step < 4; step += 1) {
+      await newTab.keyboard.press('Tab');
+      expect(await inside()).toBe(true);
+    }
+    await newTab.keyboard.press('Shift+Tab');
+    expect(await inside()).toBe(true);
+  });
+
   test('jumps between views and settings from the keyboard', async ({ newTab }) => {
     await newTab.keyboard.press(`${MOD}+2`);
     await expect(newTab.getByRole('heading', { name: 'Recent' })).toBeVisible();

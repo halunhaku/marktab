@@ -599,6 +599,20 @@ describe('normalizeUserData', () => {
     expect(normalizeUserData({ migration: 'fresh' }).migration).toBeUndefined();
   });
 
+  it('never lets a malformed count reach the imported-items summary', () => {
+    // The receipt is printed as "imported N items", so a negative or fractional
+    // count from a hand-edited file must not be echoed back verbatim.
+    const items = normalizeUserData({
+      migration: {
+        source: 'legacy:v2',
+        at: 1,
+        items: { pins: -3, recent: 1.7, foldered: Number.POSITIVE_INFINITY },
+      },
+    }).migration?.items;
+
+    expect(items).toEqual({ pins: 0, recent: 2, foldered: 0 });
+  });
+
   it('is idempotent', () => {
     const messy = {
       schema: 3,

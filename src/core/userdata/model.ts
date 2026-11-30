@@ -37,6 +37,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * A count carried over from a migration receipt.
+ *
+ * `Number(x) || 0` was too lenient in both directions: it accepted `-3` and `1.7`
+ * into a field the UI prints as "imported N items", and it could not tell a real
+ * zero from a malformed one. Numeric strings are still accepted — a receipt
+ * written through `JSON.stringify` by an older build can carry `'3'` — but the
+ * result is always a non-negative integer.
+ */
+function countOr(value: unknown, fallback: number): number {
+  const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
+  if (!Number.isFinite(numeric)) return fallback;
+  const rounded = Math.round(numeric);
+  return rounded < 0 ? 0 : rounded;
+}
+
+/**
+ * Normalises a stored pin list.
+ *
+ * Order is restored from `order` (never from array position) and duplicate URLs
+ * collapse to the earliest pin. The list is **not** truncated to `PIN_CAP` here:
+ * a library that already exceeds the cap keeps every pin it has, and the write
+ * path reports that only part of it can sync (ADR-028). Truncating on read would
+ * silently delete a user's pins the first time the cap was ever lowered.
+ */
 function normalizePins(raw: unknown): PinRecord[] {
   if (!Array.isArray(raw)) return [];
   const byUrl = new Map<string, PinRecord>();
@@ -89,9 +114,9 @@ export function normalizeUserData(raw: unknown): UserData {
         items:
           isRecord(raw.migration.items)
             ? {
-                pins: Number(raw.migration.items.pins) || 0,
-                recent: Number(raw.migration.items.recent) || 0,
-                foldered: Number(raw.migration.items.foldered) || 0,
+                pins: countOr(raw.migration.items.pins, 0),
+                recent: countOr(raw.migration.items.recent, 0),
+                foldered: countOr(raw.migration.items.foldered, 0),
               }
             : { pins: 0, recent: 0, foldered: 0 },
       }

@@ -252,6 +252,19 @@ describe('highlightRanges', () => {
     expect(highlightRanges('github', ['react'])).toEqual([]);
   });
 
+  it('keeps ranges aligned with the original text when casing changes its length', () => {
+    // `İ` lower-cases to `i` plus a combining dot in Unicode's default mapping, so
+    // the lowered copy is one codepoint longer than the source. A range computed
+    // on that copy highlighted `ehberi` instead of `Rehberi`.
+    const title = 'İstanbul Rehberi';
+    const [range] = highlightRanges(title, ['rehberi']);
+    expect(range).toBeDefined();
+    expect(title.slice(range!.start, range!.end)).toBe('Rehberi');
+  });
+
+  it('still highlights a title that contains such a character outside the match', () => {
+    expect(highlightRanges('İzmir React', ['react'])).toEqual([{ start: 6, end: 11 }]);
+  });
 });
 
 /**
