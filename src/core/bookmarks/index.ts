@@ -26,6 +26,14 @@ interface Frame {
   parentId: string;
   parentTitle: string;
   parentPath: string;
+  /**
+   * `parentPath` lower-cased once, when the frame is pushed.
+   *
+   * Every child of a folder carries the same path string, so lower-casing it per
+   * bookmark repeated one identical allocation per sibling (ADR-018 rule 1:
+   * normalise once).
+   */
+  parentPathLower: string;
   depth: number;
   index: number;
   dateAdded: number;
@@ -72,6 +80,7 @@ export function buildIndex(
       parentId: ROOT_PARENT_ID,
       parentTitle: '',
       parentPath: '',
+      parentPathLower: '',
       depth: 0,
       index,
       dateAdded: node.dateAdded ?? 0,
@@ -86,6 +95,7 @@ export function buildIndex(
 
     if (isFolder) {
       if (frame.parentId === ROOT_PARENT_ID) rootIds.push(node.id);
+      const sTitle = title.toLowerCase();
       const folder: FolderEntry = {
         id: node.id,
         parentId: frame.parentId === ROOT_PARENT_ID ? null : frame.parentId,
@@ -96,9 +106,9 @@ export function buildIndex(
         dateAdded: node.dateAdded ?? 0,
         count: 0,
         total: 0,
-        sTitle: title.toLowerCase(),
-        sPath: frame.parentPath.toLowerCase(),
-        sInitials: initialsOf(title.toLowerCase()),
+        sTitle,
+        sPath: frame.parentPathLower,
+        sInitials: initialsOf(sTitle),
       };
       folders.push(folder);
       folderById.set(folder.id, folder);
@@ -108,6 +118,7 @@ export function buildIndex(
 
       const children = node.children ?? [];
       const childPath = joinPath(frame.parentPath, title);
+      const childPathLower = childPath.toLowerCase();
       for (let index = children.length - 1; index >= 0; index -= 1) {
         const child = children[index] as RawBookmarkNode;
         stack.push({
@@ -115,6 +126,7 @@ export function buildIndex(
           parentId: node.id,
           parentTitle: title,
           parentPath: childPath,
+          parentPathLower: childPathLower,
           depth: frame.depth + 1,
           index,
           dateAdded: child.dateAdded ?? 0,
@@ -125,23 +137,29 @@ export function buildIndex(
 
     const url = node.url ?? '';
     if (!url) continue;
+    // Normalise once, then derive every field from those values. `hostOf` and
+    // `toLowerCase` are the expensive part of the pass (ADR-018 rule 1), so a
+    // second call per bookmark would double the index cost for no new data.
+    const effectiveTitle = title || url;
+    const sTitle = effectiveTitle.toLowerCase();
+    const host = hostOf(url);
     const entry: BookmarkEntry = {
       id: node.id,
       parentId: frame.parentId,
       folderTitle: frame.parentTitle,
       path: frame.parentPath,
-      title: title || url,
+      title: effectiveTitle,
       url,
-      host: hostOf(url),
+      host,
       index: frame.index,
       dateAdded: frame.dateAdded,
-      sTitle: (title || url).toLowerCase(),
+      sTitle,
       sUrl: url.toLowerCase(),
-      sHost: hostOf(url),
-      sPath: frame.parentPath.toLowerCase(),
+      sHost: host,
+      sPath: frame.parentPathLower,
       // Initials come from the title only: initials of a URL or a folder path
       // would match nearly everything and bury the real hits.
-      sInitials: initialsOf((title || url).toLowerCase()),
+      sInitials: initialsOf(sTitle),
     };
     bookmarks.push(entry);
     byId.set(entry.id, entry);

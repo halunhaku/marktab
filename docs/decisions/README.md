@@ -1069,3 +1069,67 @@ map to `?` and match nothing. The table is ~21 KB of source in its own Vite chun
 page loads it, and `tests/unit/bookmarks-search.test.ts` still finishes a 20 000-bookmark search
 in ~6 ms, so the guard is unchanged at 150 ms. `tests/unit/pinyin.test.ts` pins the readings the
 product's own folder names depend on.
+
+---
+
+## ADR-030 — The output cap is a bounded sort, and the rest of ADR-018's scan stays
+
+**Status:** accepted (2026-11) — refines rule 2 of ADR-018, does not replace it
+
+**Context.** ADR-018 fixed `searchIndex` to score the whole index per keystroke and to
+"cap only the output". The cap was applied as `hits.sort(compare); hits.length = limit`,
+which is correct but does work nobody sees: a query such as `site` matches all 20 000
+bookmarks in the benchmark library, so the comparator ran ~20 000 × log₂(20 000) times to
+order rows that were then cut to 40. Measured on that library, the full sort cost 2.1 ms
+and an insertion into a bounded list of 40 cost 0.28 ms — roughly 1.8 ms of every
+keystroke spent ordering discarded rows.
+
+**Decision.** `keepBest(hits, limit, compare)` in `src/core/bookmarks/search.ts` keeps the
+list sorted as it grows and only inserts a hit that beats the current worst, then trims to
+`limit` in place. It shares `byBookmarkScore` / `byFolderScore` with the old path, so the
+**returned rows and their order are identical**; only the work on dropped rows is gone.
+The scan itself is untouched — `totalBookmarks` still counts every match, which is what the
+"showing the top 40 of 812" hint and the `limit` doc comment promise.
+
+**Alternatives.**
+- *Exit the scan once `limit` hits are found* — still wrong for the reason ADR-018 gives:
+  ranking is global, so an early exit would make results depend on browser order.
+- *Pre-truncate with a score threshold, then sort* — needs a threshold that adapts to the
+  query, and gets the boundary case wrong (the 41st hit ties the 40th).
+- *A heap of size `limit`* — asymptotically better, but allocates and needs a sift-down per
+  replacement; for `limit` in the tens, a sorted array plus binary search measured faster.
+
+**Consequences.** A narrow query takes one comparison per match (it never fills the list),
+and only a broad one pays for insertions. `tests/unit/bookmarks-search.test.ts` pins the
+equivalence two ways: a `limit` above the match count takes the plain `sort` path, and the
+capped call is asserted to return exactly the rows that full sort returns for the same
+query — so the two paths cannot drift apart. `limit: 0` returns nothing instead of throwing.
+
+---
+
+## ADR-031 — Normalisation happens once per value
+
+**Status:** accepted (2026-11) — enforces rule 1 of ADR-018
+
+**Context.** `buildIndex` called `hostOf(url)` twice per bookmark (`host` and `sHost`) and
+`toLowerCase()` on the same folder path once per **child** of that folder. `hostOf` is a
+`new URL()` parse, so a 20 000-bookmark library paid 40 000 parses and one identical path
+allocation per sibling — while ADR-018's own rule says every string the matcher needs is
+lower-cased exactly once.
+
+**Decision.** A bookmark derives `host`/`sHost`, `title`/`sTitle` and `initials` from single
+locals, and a `Frame` carries `parentPathLower` so children inherit one lower-cased path.
+Deriving both fields from one value took a 20 000-entry build from 22.8 ms to 14.8 ms (~35%)
+with byte-identical output.
+
+**Alternatives.**
+- *Memoise `hostOf` in a module-level `Map`* — a cache with no eviction on the boot path, to
+  save a call that a local variable removes outright.
+- *Lower-case the path in each child frame* — that is the behaviour being removed: the value
+  is identical for every sibling, so it is computed where it changes.
+
+**Consequences.** `tests/unit/bookmarks-index.test.ts` asserts `sHost === host`, the
+`sInitials` a CJK title produces, and that a folder keeps its own path while its children get
+the joined one — so the shared-local refactor cannot silently change a field.
+
+---

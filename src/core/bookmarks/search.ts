@@ -205,8 +205,11 @@ export function searchIndex(
     bookmarkHits.push({ kind: 'bookmark', entry, score: total, field: matchedField });
   }
 
-  bookmarkHits.sort(byBookmarkScore);
-  if (bookmarkHits.length > limit) bookmarkHits.length = limit;
+  // Only the best `limit` hits are ever returned, but a broad query matches the
+  // whole library, so a full sort would order thousands of rows that are then cut.
+  // An insertion into a bounded list is the same ranking at a fraction of the
+  // cost; the comparator is shared, so the output order is identical.
+  keepBest(bookmarkHits, limit, byBookmarkScore);
 
   const folderHits: FolderHit[] = [];
   let totalFolders = 0;
@@ -232,8 +235,7 @@ export function searchIndex(
     totalFolders += 1;
     folderHits.push({ kind: 'folder', folder, score: total, field: matchedField });
   }
-  folderHits.sort(byFolderScore);
-  if (folderHits.length > folderLimit) folderHits.length = folderLimit;
+  keepBest(folderHits, folderLimit, byFolderScore);
 
   return {
     bookmarks: bookmarkHits,
@@ -257,6 +259,48 @@ function byFolderScore(a: FolderHit, b: FolderHit): number {
   const byTitle = a.folder.sTitle.localeCompare(b.folder.sTitle);
   if (byTitle !== 0) return byTitle;
   return a.folder.id.localeCompare(b.folder.id);
+}
+
+/**
+ * Trims `hits` in place to its best `limit` entries under `compare`.
+ *
+ * Equivalent to `hits.sort(compare)` followed by `hits.length = limit`, but it
+ * never orders the rows that are about to be dropped: a broad query matches every
+ * bookmark in a 20 000-entry library, and the full sort spent most of its time on
+ * the 19 960 hits nobody sees. The list is kept sorted as it grows, and an
+ * incoming hit is only inserted when it beats the current worst, so the common
+ * case for a narrow query is one comparison per match.
+ */
+function keepBest<T>(hits: T[], limit: number, compare: (a: T, b: T) => number): void {
+  if (limit <= 0) {
+    hits.length = 0;
+    return;
+  }
+  if (hits.length <= limit) {
+    hits.sort(compare);
+    return;
+  }
+  const bounded: T[] = [];
+  for (const hit of hits) {
+    // The list is sorted, so its last element is the worst kept hit. Anything
+    // that does not beat it is dropped without touching the array at all.
+    if (bounded.length === limit && compare(hit, bounded[limit - 1] as T) >= 0) continue;
+    insertSorted(bounded, hit, compare);
+    if (bounded.length > limit) bounded.length = limit;
+  }
+  hits.length = 0;
+  for (const hit of bounded) hits.push(hit);
+}
+
+function insertSorted<T>(list: T[], value: T, compare: (a: T, b: T) => number): void {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (compare(value, list[mid] as T) < 0) high = mid;
+    else low = mid + 1;
+  }
+  list.splice(low, 0, value);
 }
 
 export interface HighlightRange {

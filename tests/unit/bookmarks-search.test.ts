@@ -373,3 +373,43 @@ describe('searchIndex performance', () => {
     expect(ms).toBeLessThan(150);
   });
 });
+
+describe('output cap', () => {
+  /**
+   * The cap narrows the output, never the scan, and the ranking has to be the
+   * same as a full sort of the matches. The bounded-sort path is the one a broad
+   * query takes, so it is compared against an explicitly sorted expectation.
+   */
+  const BROAD = buildIndex(perfTree(), 0);
+
+  it('returns at most `limit` hits for a query that matches most of the library', () => {
+    // `docs` matches every title except the `Mozilla project …` rows.
+    for (const limit of [1, 8, 40]) {
+      const outcome = searchIndex(BROAD, 'docs', { limit });
+      expect(outcome.totalBookmarks).toBe(19_800);
+      expect(outcome.bookmarks.length).toBe(limit);
+    }
+  });
+
+  it('keeps the returned hits in descending score order', () => {
+    const outcome = searchIndex(BROAD, 'docs', { limit: 40 });
+    const scores = outcome.bookmarks.map((hit) => hit.score);
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+  });
+
+  it('returns the same rows a full sort would, cap applied', () => {
+    const capped = searchIndex(BROAD, 'docs', { limit: 40 });
+    // A limit above the match count takes the plain `sort` path inside
+    // `keepBest`; comparing the two proves the bounded path is equivalent.
+    const full = searchIndex(BROAD, 'docs', { limit: 20_001 });
+    expect(full.bookmarks.length).toBe(19_800);
+    expect(capped.bookmarks.map((hit) => hit.entry.id)).toEqual(
+      full.bookmarks.slice(0, 40).map((hit) => hit.entry.id),
+    );
+  });
+
+  it('stays empty rather than throwing for a degenerate limit', () => {
+    expect(searchIndex(BROAD, 'docs', { limit: 0 }).bookmarks).toEqual([]);
+    expect(searchIndex(BROAD, 'nothing-matches-this', { limit: 0 }).bookmarks).toEqual([]);
+  });
+});

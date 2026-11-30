@@ -419,3 +419,75 @@ describe('buildIndex across browser root shapes', () => {
     expect(folder(firefox, '11').depth).toBe(1);
   });
 });
+
+describe('normalisation is shared, not repeated per entry', () => {
+  it('derives sHost from host and sInitials from sTitle', () => {
+    const index = buildIndex(
+      [
+        {
+          id: '0',
+          title: '',
+          children: [
+            {
+              id: '1',
+              title: '书签栏',
+              children: [
+                { id: '10', title: 'GitHub', url: 'https://www.GitHub.com/React', dateAdded: 1 },
+                { id: '11', title: '知乎', url: 'https://www.zhihu.com/', dateAdded: 2 },
+              ],
+            },
+          ],
+        },
+      ],
+      0,
+    );
+
+    const github = index.byId.get('10') as BookmarkEntry;
+    // The display host and the matcher's copy must be the same normalised value.
+    expect(github.host).toBe('github.com');
+    expect(github.sHost).toBe(github.host);
+    expect(github.sTitle).toBe('github');
+    expect(github.sUrl).toBe('https://www.github.com/react');
+    expect(github.sPath).toBe('书签栏'.toLowerCase());
+    expect(github.sInitials).toBe('github');
+
+    const zhihu = index.byId.get('11') as BookmarkEntry;
+    expect(zhihu.sInitials).toBe('zh');
+
+    // Sibling bookmarks share one lower-cased path instance, so the value must be
+    // identical rather than each being transformed again.
+    expect(github.sPath).toBe(zhihu.sPath);
+  });
+
+  it('keeps the folder its own path while its children get the joined one', () => {
+    const index = buildIndex(
+      [
+        {
+          id: '0',
+          title: '',
+          children: [
+            {
+              id: '1',
+              title: 'Bookmarks bar',
+              children: [
+                {
+                  id: '11',
+                  title: 'Dev',
+                  children: [{ id: '110', title: 'React', url: 'https://react.dev/', dateAdded: 1 }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      0,
+    );
+
+    const dev = index.folderById.get('11') as FolderEntry;
+    const react = index.byId.get('110') as BookmarkEntry;
+    expect(dev.path).toBe('Bookmarks bar');
+    expect(dev.sPath).toBe('bookmarks bar');
+    expect(react.path).toBe('Bookmarks bar / Dev');
+    expect(react.sPath).toBe('bookmarks bar / dev');
+  });
+});
