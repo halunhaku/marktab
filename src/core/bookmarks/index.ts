@@ -1,4 +1,5 @@
 import { hostOf } from '../util/url';
+import { initialsOf } from '../util/pinyin';
 import {
   ROOT_PARENT_ID,
   type BookmarkEntry,
@@ -97,6 +98,7 @@ export function buildIndex(
         total: 0,
         sTitle: title.toLowerCase(),
         sPath: frame.parentPath.toLowerCase(),
+        sInitials: initialsOf(title.toLowerCase()),
       };
       folders.push(folder);
       folderById.set(folder.id, folder);
@@ -137,6 +139,9 @@ export function buildIndex(
       sUrl: url.toLowerCase(),
       sHost: hostOf(url),
       sPath: frame.parentPath.toLowerCase(),
+      // Initials come from the title only: initials of a URL or a folder path
+      // would match nearly everything and bury the real hits.
+      sInitials: initialsOf((title || url).toLowerCase()),
     };
     bookmarks.push(entry);
     byId.set(entry.id, entry);

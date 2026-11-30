@@ -933,3 +933,139 @@ of re-running blindly. `publish_github_release_only` and the draft-holding recov
 with the coupling. `scripts/release-workflow.test.mjs` asserts both shapes — a tag workflow with
 no `cws:publish` or `secrets.CWS_*`, and a store workflow with no build step and no non-manual
 trigger — so the two decisions cannot quietly merge again.
+
+---
+
+## ADR-027 — Four permissions: `search` is removed, not implemented
+
+**Status:** accepted (2026-11) — supersedes the permission set in ADR-010
+
+**Context.** ADR-010 fixed the permission list at five, including `search`, so that the
+palette's "search the web" row could use the browser's configured engine. When the row was
+built, it did something simpler: `buildSearchUrl()` composes the engine's URL from the template
+in settings and `openUrl()` navigates to it. `grep -rn "chrome.search" src/` returns nothing —
+the permission has never had a caller. Meanwhile `PRIVACY_POLICY.md` told users the query goes
+through "the browser's search API", which was not true, and the install prompt asked for a
+capability the extension does not exercise.
+
+**Decision.** `public/manifest.json` declares `bookmarks`, `favicon`, `storage` and
+`activeTab`. `ALLOWED_PERMISSIONS` in `scripts/extension-rules.mjs` drops `search`, so the
+release gate now fails if it comes back. The web-search row is unchanged: it still builds a URL
+for the engine the user picked and navigates to it.
+
+**Alternatives.**
+- *Keep the permission and switch `runWebSearch()` to `chrome.search.query()`* — `chrome.search`
+  only uses the browser's **default** engine, ignoring the engine picker that Settings exposes,
+  and it reports errors through a callback that would need its own UI. It would also make the
+  privacy copy's "the query leaves for the search engine you configured" wrong in the other
+  direction.
+- *Keep the permission and leave the copy alone* — an unused permission is exactly what store
+  review asks about, and the privacy policy would keep describing an API call that does not
+  exist. A document that is wrong about its own code is worse than a missing feature.
+- *Remove the web-search row instead* — it is one of the palette's four hinted actions and the
+  documented "one outgoing data flow"; deleting the feature to save a permission inverts the
+  trade.
+
+**Consequences.** The install prompt asks for one capability fewer. `README.md`,
+`PRIVACY_POLICY.md`, `CHROME_STORE_SUBMISSION.md`, `AGENTS.md`, `FIREFOX.md` and
+`docs/architecture.md` name four permissions, and `scripts/firefox-manifest.test.mjs` asserts the
+Chrome manifest never re-declares `search`. The remaining permission claims stay checkable
+against named code, which is the property the review relies on.
+
+---
+
+## ADR-028 — Pins are a preference and sync; recents are activity and stay local
+
+**Status:** accepted (2026-11)
+
+**Context.** Both halves of MarkTab's own data lived in one `chrome.storage.local` blob
+(`marktab:data:v3`): the pinned bookmark list and the recently-opened list. Pins are
+hand-curated — reordering them is a deliberate act, and losing them on a second device is a
+regression a user notices immediately. Recents are the opposite: they are derived from what this
+machine browsed, and syncing them would ship browsing activity through the sync channel and
+across a shared profile.
+
+**Decision.** Pins move to their own key, `marktab:pins:v3`, in `chrome.storage.sync`; recents
+stay in `marktab:data:v3` in `chrome.storage.local`. Three rules make the split safe:
+
+1. **Every pin write carries a stamp.** Both the synced key and a device-local mirror
+   (`marktab:pins-mirror:v3`, in `chrome.storage.local`) store `{ updatedAt, pins }`, and loading
+   picks the **newer** of the three possible sources (synced, mirror, the `pins` array a 3.2.0
+   install left in `marktab:data:v3`, which counts as the oldest).
+2. **A present-but-empty synced list is a decision.** "Unpin everything" writes `pins: []` with a
+   fresh stamp, so no older copy can resurrect the list. That is what the stamp is for: absence and
+   emptiness are different facts, and only absence means "this device has never synced pins".
+3. **A rejected sync write is recoverable on this device.** `chrome.storage.sync` can reject a
+   write (per-item quota, write-rate quota, offline). Without the mirror the change would live in
+   memory until the page closed and the next load would silently show the older list as though the
+   pin had never been added. With it, the local copy wins on the next load and is adopted back into
+   the synced key; `userDataWriteError` records the failure in the meantime.
+
+The local copy inside `marktab:data:v3` is left in place rather than deleted — a downgrade to
+3.2.0 still finds its pins — and that key's own `pins` field is written as an empty list so the
+payload stays a valid v3 `UserData` for the older build to parse.
+
+**Alternatives.**
+- *Sync the whole `data` blob* — it would carry the recent list across devices, which is the
+  thing a privacy-first bookmark tool should not do.
+- *Keep pins local and drop the sync claim* — simplest, but pins are the one piece of state the
+  user builds by hand; keeping them per-device makes the feature feel broken next to synced
+  settings.
+- *Move the preference into `settings`* — `storage.sync` allows 8 KiB per item and the settings
+  object already holds the hidden-folder list; pins grow with the library and would contend for
+  that budget, and every pin edit would rewrite the appearance payload.
+
+**Consequences.** Three storage keys instead of one, one more subscription, and a seeding path that
+must stay race-free the way the settings/data seeding already is.
+
+`PIN_CAP` (48 — the count whose typical byte size fits the 6 KiB item budget) bounds the list when a
+pin is **added**; at the cap the pin is refused with a toast rather than dropping one the user
+curated. The cap is not a byte guarantee — long titles and URLs can exceed the budget below 48 — so
+`prunePinsForSync` is the second guard, and it trims the **written** copy only: the in-memory list
+and the export keep every pin, and the settings surface says that sync is partial instead of
+pretending it succeeded. `tests/unit/persistence-guards.test.ts` covers all three: the cap refusal,
+an over-budget list trimmed for the synced copy only, and a rejected sync write surviving a reload.
+
+---
+
+## ADR-029 — Pinyin initials live in a committed table, as the lowest-weight field
+
+**Status:** accepted (2026-11)
+
+**Context.** MarkTab's UI is bilingual and its default user is Chinese, but the matcher was
+built for latin text: `tokenize` splits on spaces, `indexOfHit` is a substring test and
+`subsequenceHit` needs an ordered character match. `书签栏` matched `书签` and nothing else —
+typing `sql` on a latin keyboard found nothing, while every comparable extension in the
+category (blaztwitcher, chikamichi, Lumno) offers pinyin initials. Chinese folder names are
+the normal case in this product's own screenshots (`书签栏`, `其他书签`).
+
+**Decision.** `src/core/util/pinyin.ts` carries a 20 902-character table: one lowercase initial
+per codepoint of the CJK Unified Ideographs block (`U+4E00..U+9FA5`). `initialsOf()` maps a
+title to its initials and keeps latin letters and digits, so `React 中文` → `reactzw`. The index
+builds `sInitials` once per entry in its existing single pass, and the scorer treats `initials`
+as the last field in `FIELD_ORDER` with `FIELD_BASE.initials = 210` — below `url` (260), far
+below `title` (1000).
+
+**Alternatives.**
+- *A pinyin npm package (`pinyin`, `tiny-pinyin`, `pinyin-pro`)* — the third runtime dependency
+  in a project whose budget is deliberately two, tens of kilobytes, a supply-chain surface for a
+  bookmark extension that claims no network and no remote code, and per-call work that the
+  static table does with one `charCodeAt` subtraction.
+- *Match initials in the URL and folder path as well* — measured, and rejected: every bookmark
+  inside `书签栏` then matches `sql`, and a host like `developer.mozilla.org` matches `dmo`. The
+  initials field would stop being a discriminator and start being noise.
+- *Rank initials alongside the title* — `sql` would tie with a bookmark actually titled `sql`.
+  An abbreviation is a weaker signal than the text it abbreviates, so it scores lower.
+- *Full pinyin (`shuqianlan`) instead of initials* — a larger table (readings, not letters),
+  and a second matching mode; initials are what a Chinese keyboard user types in practice.
+- *Compute the table at build time from ICU* — the build would depend on a platform ICU that
+  Node does not expose, so the output would stop being reproducible. Generating it once and
+  committing the data is what keeps `npm ci && npm run build` offline and deterministic.
+
+**Consequences.** Typing `sql` finds `书签栏`, `sj` finds `设计`, `blbl` finds `哔哩哔哩`, and the
+field ordering means a real title or host hit still wins. Polyphonic characters take one reading
+(`重` → `z`, so `zhong` works and `chong` does not); the ten ideographs with no Mandarin reading
+map to `?` and match nothing. The table is ~21 KB of source in its own Vite chunk: the new tab
+page loads it, and `tests/unit/bookmarks-search.test.ts` still finishes a 20 000-bookmark search
+in ~6 ms, so the guard is unchanged at 150 ms. `tests/unit/pinyin.test.ts` pins the readings the
+product's own folder names depend on.

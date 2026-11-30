@@ -47,9 +47,11 @@ test('firefox manifest drops the chrome-only permissions', async () => {
   assert.deepEqual(firefoxManifest.permissions, FIREFOX_PERMISSIONS);
   assert.ok(firefoxManifest.permissions.includes('bookmarks'));
   assert.ok(!firefoxManifest.permissions.includes('favicon'));
-  assert.ok(!firefoxManifest.permissions.includes('search'));
   assert.ok(chromeManifest.permissions.includes('favicon'), 'the source manifest must stay unchanged');
-  assert.ok(chromeManifest.permissions.includes('search'), 'the source manifest must stay unchanged');
+  // `search` is gone from both manifests (ADR-027): no build calls chrome.search,
+  // and a declared-but-unused permission is a claim the listing cannot back.
+  assert.ok(!firefoxManifest.permissions.includes('search'));
+  assert.ok(!chromeManifest.permissions.includes('search'), 'chrome manifest must not re-declare search');
 });
 
 test('transform refuses a manifest whose background entry it cannot mirror', () => {

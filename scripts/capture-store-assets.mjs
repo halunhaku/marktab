@@ -22,6 +22,9 @@ const extensionDir = path.join(root, 'dist', 'extension');
 const outputDir = path.join(root, 'store-assets');
 const SETTINGS_KEY = 'marktab:settings:v3';
 const DATA_KEY = 'marktab:data:v3';
+/** Pins sync (ADR-028), so the capture seeds them where the app reads them. */
+const PINS_KEY = 'marktab:pins:v3';
+const PINS_MIRROR_KEY = 'marktab:pins-mirror:v3';
 
 const VIEWPORT = { width: 1280, height: 800 };
 const PROMO = { width: 440, height: 280 };
@@ -164,7 +167,7 @@ const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('servi
 const extensionId = new URL(worker.url()).host;
 
 await worker.evaluate(
-  async ({ library, pins, recent, settingsKey, dataKey }) => {
+  async ({ library, pins, recent, settingsKey, dataKey, pinsKey, pinsMirrorKey }) => {
     const tree = await chrome.bookmarks.getTree();
     const bar = tree[0]?.children?.[0];
     if (!bar) throw new Error('no bookmarks bar in the fresh profile');
@@ -175,13 +178,20 @@ await worker.evaluate(
       }
     }
     const now = Date.now();
+    // The pin list lives in the synced key with its device-local mirror, both
+    // stamped so the newer copy wins (ADR-028). The local `data` blob keeps only
+    // the recents, exactly as the app writes it.
+    const pinRecords = pins.map(([title, url], order) => ({ url, title, addedAt: now - order * 60_000, order }));
+    const snapshot = { updatedAt: now, pins: pinRecords };
     await chrome.storage.local.set({
       [dataKey]: {
         schema: 1,
-        pins: pins.map(([title, url], order) => ({ url, title, addedAt: now - order * 60_000, order })),
+        pins: [],
         recent: recent.map(([title, url], index) => ({ url, title, ts: now - (index + 1) * 90_000 })),
       },
+      [pinsMirrorKey]: snapshot,
     });
+    await chrome.storage.sync.set({ [pinsKey]: snapshot });
     // Note for reviewers: the rail, breadcrumb and home folder row show the two
     // browser root folders with the names the browser gave them. Those names come
     // from the *browser's* UI locale (Chrome refuses to rename them), so on a
@@ -191,7 +201,15 @@ await worker.evaluate(
       [settingsKey]: { schema: 3, theme: 'system', language: 'en', density: 'comfortable', motion: 'system' },
     });
   },
-  { library: LIBRARY, pins: PINS, recent: RECENT, settingsKey: SETTINGS_KEY, dataKey: DATA_KEY },
+  {
+    library: LIBRARY,
+    pins: PINS,
+    recent: RECENT,
+    settingsKey: SETTINGS_KEY,
+    dataKey: DATA_KEY,
+    pinsKey: PINS_KEY,
+    pinsMirrorKey: PINS_MIRROR_KEY,
+  },
 );
 
 /** Best-effort: visits the seeded sites so Chrome caches their real favicons. */

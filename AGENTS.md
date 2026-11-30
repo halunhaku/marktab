@@ -31,11 +31,15 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
   into `dist/extension`); there is no second hand-maintained manifest. The Firefox build's
   `dist/firefox/manifest.json` is derived at build time by `scripts/firefox-manifest.mjs` from
   that same file — never edit it by hand, and keep the transform's guards intact.
-- **Permissions stay exactly `bookmarks`, `favicon`, `search`, `storage`, `activeTab`.** No
+- **Permissions stay exactly `bookmarks`, `favicon`, `storage`, `activeTab`.** No
   `host_permissions`, no `optional_permissions`, no content scripts, no `tabs` permission.
   `activeTab` is only for the user-triggered "bookmark the current page" popup action.
+  `search` was removed in ADR-027: the palette's web-search row builds a search URL and
+  navigates, so `chrome.search` was never called and the permission was an unbacked claim.
+  **Do not add it back** unless the code starts calling `chrome.search.query()` — and then write
+  the ADR first.
 - The Firefox build requests only `bookmarks`, `storage` and `activeTab`: Firefox has no
-  `favicon` or `search` permission, and the icon is fetched from the bookmark's own host
+  `favicon` permission, and the icon is fetched from the bookmark's own host
   (`https://<host>/favicon.ico`) instead of the browser's local resolver. That single request is
   why the Firefox copy in `README.md`/`PRIVACY_POLICY.md` names it explicitly while the Chrome
   claim stays "no network request" (ADR-025).
@@ -45,7 +49,7 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
 - `scripts/validate-firefox.mjs` enforces the Firefox shape instead: no `service_worker`,
   `background.scripts` as a module event page, `browser_specific_settings.gecko` with the fixed
   id and `strict_min_version` 112, exactly three permissions, and the same privacy/payload rules
-  from `scripts/extension-rules.mjs`. `scripts/validate-release.mjs` enforces exactly five
+  from `scripts/extension-rules.mjs`. `scripts/validate-release.mjs` enforces exactly four
   permissions, an empty
   `host_permissions`/`optional_permissions`, no `content_scripts`, no permissive
   `content_security_policy.extension_pages` (the manifest declares no CSP, so MV3's default
@@ -104,16 +108,19 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
 
 ## State and storage
 
-- Storage keys are fixed: `marktab:settings:v3` (`chrome.storage.sync`),
-  `marktab:data:v3` (`chrome.storage.local`), plus the two `localStorage` paint/acknowledgement
+- Storage keys are fixed: `marktab:settings:v3` and `marktab:pins:v3` (`chrome.storage.sync`),
+  `marktab:data:v3` and `marktab:pins-mirror:v3` (`chrome.storage.local`), plus the two
+  `localStorage` paint/acknowledgement
   keys `marktab.appearance.v3` and `marktab.onboarding.v3`.
 - The schema is additive and migration is one-way and non-destructive (ADR-009). The legacy
   keys `markTabSettings` and `rainbowBookmarkSettings` are read once and **never written or
   deleted** — do not "clean them up".
 - Views read signals; only stores mutate them. `src/core/state/signals.ts` is the read-side
   barrel precisely so that consumers do not import the write-side stores.
-- Settings live in `storage.sync` under a 6 KiB per-item budget; anything unbounded (recent
-  visits, hidden folders) must be capped before it is written.
+- Settings and the pin list live in `storage.sync` under a 6 KiB per-item budget; anything
+  unbounded (recent visits, hidden folders, pins) must be capped before it is written. Caps are
+  enforced when an item is **added** — never by truncating a list that already exists, and never
+  by silently dropping the oldest entry (ADR-028).
 - Overlays (menus, dialogs) are declared as state and hosted once near the root (ADR-007) —
   never rendered inline next to a trigger.
 

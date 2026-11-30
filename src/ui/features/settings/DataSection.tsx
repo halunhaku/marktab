@@ -3,7 +3,7 @@ import type { JSX } from 'preact';
 import { Button } from '@/ui/components/Button';
 import { Dialog } from '@/ui/components/Dialog';
 import { Icon } from '@/ui/components/Icon';
-import { settingsNotice, userData, userDataWriteError } from '@/core/state/signals';
+import { pinsNotice, settingsNotice, userData, userDataWriteError } from '@/core/state/signals';
 import {
   buildExport,
   downloadJson,
@@ -48,13 +48,16 @@ export function DataSection(): JSX.Element {
   // Both persistence failures are silent in the browser, so they are surfaced
   // here rather than discovered later by a user whose change did not stick.
   const notice = settingsNotice.value;
+  const pinned = pinsNotice.value;
   const storageWarning: MessageKey | null = userDataWriteError.value
     ? 'settings.storageWarning.failed'
     : notice === 'sync-write-failed'
       ? 'settings.storageWarning.failed'
       : notice === 'sync-quota-trimmed'
         ? 'settings.storageWarning.trimmed'
-        : null;
+        : pinned === 'quota'
+          ? 'settings.storageWarning.pinsTrimmed'
+          : null;
 
   return (
     <SettingsSection id={SETTINGS_DATA_ID} title={t('settings.section.data')}>

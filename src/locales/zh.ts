@@ -130,6 +130,7 @@ export const zh: MessageDict = {
 
   'toast.pinned': '已固定到 MarkTab',
   'toast.unpinned': '已取消固定',
+  'toast.pinLimit': '固定列表已满（{cap} 项）。请先取消固定——MarkTab 不会自行丢弃你的固定项。',
   'toast.copied': '已复制到剪贴板',
   'toast.copyFailed': '复制失败',
   'toast.removed': '已删除「{title}」',
@@ -194,6 +195,8 @@ export const zh: MessageDict = {
   'settings.migration.none': '未发现旧版本数据。',
   'settings.version': '版本',
   'settings.storageWarning.trimmed': '仅部分隐藏文件夹列表同步成功：设置数据超出同步配额。',
+  'settings.storageWarning.pinsTrimmed':
+    '固定列表过大，无法完整同步。本机与导出文件仍保留完整列表；其它设备只能看到前一部分。',
   'settings.storageWarning.failed': '最近一次修改未能保存到本机，MarkTab 会在下次修改时重试。',
   'settings.privacy': '隐私',
   'settings.privacy.body':

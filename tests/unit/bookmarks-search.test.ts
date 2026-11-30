@@ -251,6 +251,80 @@ describe('highlightRanges', () => {
   it('returns no ranges when nothing matches', () => {
     expect(highlightRanges('github', ['react'])).toEqual([]);
   });
+
+});
+
+/**
+ * Chinese titles.
+ *
+ * Two things have to work at once here: a literal substring (what a Chinese user
+ * types with an IME) and the pinyin initials (what they type on a latin
+ * keyboard). Neither may outrank an exact title hit.
+ */
+const CJK_TREE: RawBookmarkNode[] = [
+  folderNode('0', '', [
+    folderNode('bar', '书签栏', [
+      node('c1', '设计灵感', 'https://dribbble.com/'),
+      node('c2', '哔哩哔哩', 'https://bilibili.com/'),
+      node('c3', '知乎', 'https://zhihu.com/'),
+      node('c4', 'GitHub', 'https://github.com/'),
+      folderNode('c5', '开发工具', [node('c6', 'MDN Web Docs', 'https://developer.mozilla.org/')]),
+    ]),
+  ]),
+];
+
+const CJK = buildIndex(CJK_TREE, 0);
+
+describe('Chinese titles and pinyin initials', () => {
+  it('finds a Chinese title by its literal substring', () => {
+    const outcome = searchIndex(CJK, '设计');
+    expect(ids(outcome.bookmarks)).toEqual(['c1']);
+  });
+
+  it('finds a Chinese title by its pinyin initials', () => {
+    expect(ids(searchIndex(CJK, 'sj').bookmarks)).toEqual(['c1']);
+    expect(hitFor(searchIndex(CJK, 'sj'), 'c1').field).toBe('initials');
+  });
+
+  it('still prefers a real host match over an initials match', () => {
+    // `zh` is both 知乎's initials and its host (`zhihu.com`); the host field
+    // outranks initials, so the result is the same bookmark reached the same way
+    // it would be for a latin site.
+    const outcome = searchIndex(CJK, 'zh');
+    expect(ids(outcome.bookmarks)).toEqual(['c3']);
+    expect(hitFor(outcome, 'c3').field).toBe('host');
+  });
+
+  it('finds a Chinese folder by its initials and reports the initials field', () => {
+    const outcome = searchIndex(CJK, 'kfgj');
+    expect(outcome.folders.map((hit) => hit.folder.id)).toEqual(['c5']);
+    expect(outcome.folders[0]?.field).toBe('initials');
+  });
+
+  it('keeps a title match ahead of an initials match for the same token', () => {
+    const literal = searchIndex(CJK, 'github');
+    expect(hitFor(literal, 'c4').field).toBe('title');
+    // Same library, and the initials row is the only one left at the bottom of
+    // the ranking rather than above the exact title hit.
+    expect(literal.bookmarks[0]?.entry.id).toBe('c4');
+  });
+
+  it('lower-cases a latin title so initials and literal search agree', () => {
+    expect(ids(searchIndex(CJK, 'GITHUB').bookmarks)).toContain('c4');
+    // `MDN Web Docs` has spaces, so only the run-together initials reach it.
+    expect(ids(searchIndex(CJK, 'mdnwebdocs').bookmarks)).toEqual(['c6']);
+    expect(hitFor(searchIndex(CJK, 'mdnwebdocs'), 'c6').field).toBe('initials');
+  });
+
+  it('does not derive initials from a URL or a folder path', () => {
+    // Only the title feeds `sInitials`. `dribbble.com` would imply `dc`, and the
+    // folder `书签栏` would imply `sql` for every bookmark inside it; neither does.
+    expect(ids(searchIndex(CJK, 'dc').bookmarks)).not.toContain('c1');
+    expect(ids(searchIndex(CJK, 'sql').bookmarks)).toEqual([]);
+    // The host is still its own field: `dmo` reaches MDN through
+    // `developer.mozilla.org`, which is what a host match is for.
+    expect(hitFor(searchIndex(CJK, 'dmo'), 'c6').field).toBe('host');
+  });
 });
 
 const PERF_FOLDERS = 200;
@@ -283,6 +357,19 @@ describe('searchIndex performance', () => {
 
     expect(PERF_INDEX.counts.bookmarks).toBe(20_000);
     expect(outcome.totalBookmarks).toBe(200);
+    expect(ms).toBeLessThan(150);
+  });
+
+  it('pays nothing measurable for the initials field on a latin-only library', () => {
+    // The 20k tree is latin: every `sInitials` mirrors the title, so the extra
+    // field is a fifth `indexOf` per token. The budget stays where it was and the
+    // measured number is logged, which is how a regression here gets noticed.
+    searchIndex(PERF_INDEX, 'site-19');
+    const started = performance.now();
+    const outcome = searchIndex(PERF_INDEX, 'site-19');
+    const ms = performance.now() - started;
+    console.log(`initials-aware search over ${PERF_INDEX.counts.bookmarks} bookmarks: ${ms.toFixed(1)} ms`);
+    expect(outcome.totalBookmarks).toBeGreaterThan(0);
     expect(ms).toBeLessThan(150);
   });
 });

@@ -42,7 +42,7 @@ MarkTab 把你的浏览器书签变成一个命令行风格的启动器。打开
 - **导出 / 导入** — 只包含 MarkTab 自己的设置、固定与最近访问；不包含浏览器书签，也不改写书签树
 - **弹窗** — 书签统计、一键切换主题、收藏当前页面、打开新标签页、打开浏览器书签管理器
 - **键盘优先** — `⌘K` 打开面板，`↑↓` / `Home` / `End` 移动，`Enter` 打开，`Shift+Enter` 新标签页打开，`⌘Enter` 网页搜索，`Esc` 逐层关闭
-- **隐私优先** — 无账号、无服务器、无分析、无网络请求；权限固定为 5 项
+- **隐私优先** — 无账号、无服务器、无分析、无网络请求；权限固定为 4 项
 
 ### Detailed description (en)
 
@@ -63,7 +63,7 @@ Key features:
 - **Export / import** — MarkTab's own settings, pins and recents only; never your bookmark tree
 - **Popup** — library stats, one-click theme switch, bookmark the current page, open the new tab page, open the browser bookmark manager
 - **Keyboard first** — `⌘K` palette, `↑↓`/`Home`/`End` to move, `Enter` to open, `Shift+Enter` in a new tab, `⌘Enter` for web search, `Esc` to peel one layer
-- **Privacy first** — no account, no server, no analytics, no network requests; exactly five permissions
+- **Privacy first** — no account, no server, no analytics, no network requests; exactly four permissions
 
 ### Category
 
@@ -96,7 +96,7 @@ it after `npm run build` and before uploading; upload the PNG, use the JPEG else
 
 ## Permissions
 
-Exactly five, and the release gate fails if the set changes
+Exactly four, and the release gate fails if the set changes
 (`scripts/validate-release.mjs` → `ALLOWED_PERMISSIONS`). All justifications name the code that
 uses the permission.
 
@@ -104,13 +104,15 @@ uses the permission.
 | --- | --- | --- |
 | `bookmarks` | Reads the user's bookmark tree to build the search index, render bookmarks, folders and counts, and creates/renames/moves/deletes a bookmark **only** in response to an explicit user action. | `src/core/platform/bookmarks.ts` (`createBookmark`, `renameBookmark`, `moveBookmark`, `removeBookmark`, `openBookmarkManager`), `src/core/bookmarks/store.ts` (`getTree` + the bookmark event listeners), `src/core/bookmarks/index.ts`. |
 | `favicon` | Displays a site icon for each bookmark, resolved by the browser from its own local favicon cache. No page is fetched and no host permission is needed. | `src/core/platform/favicon.ts` → `runtime.getURL('/_favicon/?pageUrl=…&size=…')`, consumed by `src/ui/components/Favicon.tsx`. |
-| `search` | Runs a web search with the browser's configured default search engine, only when the user submits a query from the palette. | `src/core/util/url.ts` (`SEARCH_ENGINES`, `buildSearchUrl`) and the `Mod+Enter` path in `src/ui/features/palette/CommandPalette.tsx`. |
 | `storage` | Persists the user's preferences and MarkTab's own data: appearance, language, density, motion, rail state, home visibility and counts, folder view/sort/hidden ids, search preferences, pinned bookmarks and recent visits. | `src/core/platform/storage.ts` with `SETTINGS_KEY` = `marktab:settings:v3` (`storage.sync`) and `DATA_KEY` = `marktab:data:v3` (`storage.local`). |
 | `activeTab` | Reads the active tab's title and URL **only** after the user clicks "Bookmark the current page" in the popup, so that action can create the bookmark. | `src/core/platform/bookmarks.ts` → `readActivePage()`, called from `src/ui/features/popup/PopupApp.tsx`. |
 
-Not requested, deliberately (ADR-010): no `host_permissions`, no `optional_permissions`, no
-content scripts, and no `tabs` permission — `tabs` would expose the URL of every open tab, which
-MarkTab does not need.
+Not requested, deliberately (ADR-010, ADR-027): no `host_permissions`, no `optional_permissions`,
+no content scripts, no `tabs` permission, and no `search` permission — `tabs` would expose the
+URL of every open tab, and `search` was declared for a palette row that never called
+`chrome.search`; the row builds a search URL and navigates, which needs no permission. Chrome
+shows declared permissions on the install prompt and in the store listing, so an unused one is
+a claim the reviewer can check against the code.
 
 ## Privacy field answers
 
@@ -317,7 +319,7 @@ because nothing is published there any more. The `EDGE_PRODUCT_ID`, `EDGE_CLIENT
 - [ ] `npm run bump -- 3.2.0` has run (version agrees across `package.json`, `public/manifest.json`, `README.md` and this file).
 - [ ] `npm run release:check` passes locally (typecheck → test → build → validate → package).
 - [ ] `dist/marktab-3.2.0.zip` contains only the files listed under **Release package** above.
-- [ ] The permissions table in `README.md`, `PRIVACY_POLICY.md`, `AGENTS.md` and this file still names exactly five permissions.
+- [ ] The permissions table in `README.md`, `PRIVACY_POLICY.md`, `AGENTS.md` and this file still names exactly four permissions.
 - [ ] Screenshots recaptured from the 3.2.0 build (`store-assets/` shows the paper UI in light and dark).
 - [ ] Listing claims match the extension's behaviour.
 - [ ] Manual test pass: new tab paint, palette search, pin/unpin, hidden-folder recovery, theme/density/motion, persistence, popup stats, "bookmark the current page", no network requests to developer hosts.

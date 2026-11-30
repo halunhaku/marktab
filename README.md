@@ -38,8 +38,9 @@ alternatives are recorded in [docs/decisions/README.md](./docs/decisions/README.
 | --- | --- |
 | New tab replacement | Registered through `chrome_url_overrides.newtab` → `newtab.html`. |
 | Command palette | `Mod+K` (⌘K on macOS) opens one field that searches bookmark titles, hosts, folder paths, URLs, folders, app actions and the web. |
-| Fuzzy ranking | Every token must match (AND); each token scores its best field (`title` 1000, `host` 620, `path` 420, `url` 260) with whole-word, prefix and subsequence bonuses, plus a frecency bonus from pins and recents. |
-| Pinning | Pin any bookmark (or any URL) to the home page; the Pinned view reorders the hand-curated list, and the browser bookmark tree is never rewritten. `P` in the palette toggles a pin, and `home.pinnedLimit` decides how many cards Home shows. |
+| Fuzzy ranking | Every token must match (AND); each token scores its best field (`title` 1000, `host` 620, `path` 420, `url` 260, pinyin `initials` 210) with whole-word, prefix and subsequence bonuses, plus a frecency bonus from pins and recents. |
+| Pinyin search | Chinese titles answer to their pinyin initials: `书签栏` is reachable as `sql`, `哔哩哔哩` as `blbl`. The table is committed data in `src/core/util/pinyin.ts`, not a dependency, and initials rank below titles and hosts (ADR-029). |
+| Pinning | Pin any bookmark (or any URL) to the home page; the Pinned view reorders the hand-curated list, and the browser bookmark tree is never rewritten. `P` in the palette toggles a pin, and `home.pinnedLimit` decides how many cards Home shows. The list syncs with the browser profile (`marktab:pins:v3`) and stops at 48 pins rather than dropping one you curated. |
 | Recent history | URLs opened through MarkTab are recorded with a timestamp, deduplicated by URL, capped at 200; `recentCount` decides how many show on Home. |
 | Folder browsing | Rail folder tree plus a folder view with grid/list layout, sorting by manual order, title or recency, and folder-scoped search. |
 | Reversible folder hiding | Hidden folder ids live in settings and hide the whole subtree; browser bookmarks are never modified (ADR-008). |
@@ -59,11 +60,13 @@ alternatives are recorded in [docs/decisions/README.md](./docs/decisions/README.
 - No remote code: all HTML, CSS, JS, locale data and icons are packaged with the extension;
   the built HTML is checked for inline scripts, remote scripts, inline event handlers and
   remote stylesheets.
-- Requested permissions are exactly `bookmarks`, `favicon`, `search`, `storage` and
-  `activeTab`. There are no `host_permissions`, no `optional_permissions` and no content
+- Requested permissions are exactly `bookmarks`, `favicon`, `storage` and `activeTab`.
+  There are no `host_permissions`, no `optional_permissions` and no content
   scripts, so the extension cannot read page content. The Firefox build requests only
   `bookmarks`, `storage` and `activeTab`, and resolves bookmark icons by asking the
   bookmark's own host for `https://<host>/favicon.ico` — the one network flow it adds.
+  `search` is no longer requested (ADR-027): web search builds a URL for the engine you chose
+  and navigates to it, which needs no permission at all.
 - `activeTab` is used for one user-triggered action only: reading the current tab's title and
   URL in the popup when you click "Bookmark the current page".
 - The one outgoing data flow is deliberate and user-initiated: submitting a web search sends
@@ -176,7 +179,7 @@ marktab/
 │  │  ├─ userdata/                # model.ts (pins/recents), store.ts
 │  │  ├─ state/                   # bootstrap.ts (hydration + migration), signals.ts, selectors.ts
 │  │  ├─ appearance.ts            # theme/density/motion resolution + localStorage paint cache
-│  │  └─ util/                    # fuzzy.ts, url.ts, time.ts, timing.ts
+│  │  └─ util/                    # fuzzy.ts, pinyin.ts, url.ts, time.ts, timing.ts
 │  ├─ ui/
 │  │  ├─ features/                # app/, home/, folders/, library/, links/, palette/, settings/, popup/
 │  │  ├─ components/              # design kit (Button, Menu, Dialog, Toast, Kbd, …)
@@ -201,7 +204,9 @@ Module-by-module responsibilities, data flow and state ownership:
 | Key | Area | Contents |
 | --- | --- | --- |
 | `marktab:settings:v3` | `chrome.storage.sync` | Schema version, theme/language/density/motion, `railCollapsed`, home visibility + counts, folder view/sort/hidden ids, search preferences. |
-| `marktab:data:v3` | `chrome.storage.local` | Pins (ordered) and recent visits (deduplicated, capped at 200). |
+| `marktab:pins:v3` | `chrome.storage.sync` | Pins (ordered, capped at 48) with an `updatedAt` stamp, so a hand-curated list follows the browser profile. |
+| `marktab:pins-mirror:v3` | `chrome.storage.local` | The same pins on this device. The newer stamp wins, so a rejected sync write survives a reload. |
+| `marktab:data:v3` | `chrome.storage.local` | Recent visits (deduplicated, capped at 200). |
 | `marktab.appearance.v3` | `localStorage` | Paint cache only: the appearance settings `theme-boot.js` needs before the first frame. |
 | `marktab.onboarding.v3` | `localStorage` | `dismissed` once the first-run card has been acknowledged. |
 

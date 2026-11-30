@@ -24,6 +24,9 @@ export const POPUP_PAGE = 'popup.html';
 
 /** Storage keys owned by the app. */
 export const SETTINGS_KEY = 'marktab:settings:v3';
+/** Pins sync (ADR-028); recents stay in the local blob. */
+export const PINS_KEY = 'marktab:pins:v3';
+export const PINS_MIRROR_KEY = 'marktab:pins-mirror:v3';
 export const DATA_KEY = 'marktab:data:v3';
 /** Keys written by MarkTab 1.x/2.x, read once during migration. */
 export const LEGACY_KEYS = ['markTabSettings', 'rainbowBookmarkSettings'] as const;
@@ -178,11 +181,17 @@ export async function clearBookmarkBar(worker: Worker): Promise<void> {
 /** Removes MarkTab's own state so a test starts from a clean install. */
 export async function resetMarkTabState(worker: Worker): Promise<void> {
   await worker.evaluate(
-    async ({ settings, data, legacy }) => {
-      await chrome.storage.sync.remove([settings, ...legacy]);
-      await chrome.storage.local.remove(data);
+    async ({ settings, pins, mirror, data, legacy }) => {
+      await chrome.storage.sync.remove([settings, pins, ...legacy]);
+      await chrome.storage.local.remove([data, mirror]);
     },
-    { settings: SETTINGS_KEY, data: DATA_KEY, legacy: [...LEGACY_KEYS] },
+    {
+      settings: SETTINGS_KEY,
+      pins: PINS_KEY,
+      mirror: PINS_MIRROR_KEY,
+      data: DATA_KEY,
+      legacy: [...LEGACY_KEYS],
+    },
   );
 }
 

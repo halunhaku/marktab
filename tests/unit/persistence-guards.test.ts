@@ -3,8 +3,23 @@ import { bootstrapState, resetBootstrapForTests } from '@/core/state/bootstrap';
 import { hasLegacyPayload, migrateLegacyState } from '@/core/settings/migrate';
 import { settingsNotice, settings, userData, userDataWriteError } from '@/core/state/signals';
 import { flushSettings, updateSettings } from '@/core/settings/store';
-import { flushUserData, pinFor } from '@/core/userdata/store';
-import { DATA_KEY, SETTINGS_KEY, cloneDefaults } from '@/core/settings/types';
+import {
+  flushUserData,
+  loadUserData,
+  pinFor,
+  pinsNotice,
+  recordVisitFor,
+  userData as userDataSignal,
+} from '@/core/userdata/store';
+import {
+  DATA_KEY,
+  PIN_CAP,
+  PINS_KEY,
+  PINS_MIRROR_KEY,
+  SETTINGS_KEY,
+  SYNC_ITEM_BUDGET,
+  cloneDefaults,
+} from '@/core/settings/types';
 import type { UserData } from '@/core/userdata/model';
 import { createFakeChrome, flushMicrotasks } from './helpers/fakes';
 
@@ -200,15 +215,156 @@ describe('storage write failures are surfaced', () => {
     chrome.storage.local.set = vi.fn(async () => {
       throw new Error('QUOTA_BYTES exceeded');
     });
-    pinFor('https://example.com/', 'Example');
+    recordVisitFor('https://example.com/', 'Example');
     await flushUserData();
     await flushMicrotasks();
     expect(userDataWriteError.value).toBe(true);
 
     chrome.storage.local.set = vi.fn(async () => undefined);
+    recordVisitFor('https://example.org/', 'Other');
+    await flushUserData();
+    await flushMicrotasks();
+    expect(userDataWriteError.value).toBe(false);
+  });
+
+  it('reports a rejected synced pin write the same way', async () => {
+    const chrome = createFakeChrome();
+    chrome.install();
+
+    chrome.storage.sync.set = vi.fn(async () => {
+      throw new Error('QUOTA_BYTES_PER_ITEM exceeded');
+    });
+    pinFor('https://example.com/', 'Example');
+    await flushUserData();
+    await flushMicrotasks();
+    expect(userDataWriteError.value).toBe(true);
+
+    chrome.storage.sync.set = vi.fn(async () => undefined);
     pinFor('https://example.org/', 'Other');
     await flushUserData();
     await flushMicrotasks();
     expect(userDataWriteError.value).toBe(false);
+  });
+
+  it('keeps a pin whose sync write was rejected, across a reload', async () => {
+    // The failure this guards: a rejected `storage.sync` write used to leave the
+    // change in memory only, and the next load showed the older synced list as if
+    // the pin had never been added (ADR-028). The device-local mirror is what
+    // makes the pin survive.
+    const chrome = createFakeChrome();
+    chrome.install();
+    await bootstrapState();
+
+    chrome.storage.sync.set = vi.fn(async () => {
+      throw new Error('QUOTA_BYTES_PER_ITEM exceeded');
+    });
+    pinFor('https://survives.example/', 'Survives');
+    await flushUserData();
+    await flushMicrotasks();
+    expect(userDataWriteError.value).toBe(true);
+
+    // A reload: clear the in-memory signals and load from storage again.
+    resetBootstrapForTests();
+    userDataSignal.value = { schema: 1, pins: [], recent: [] };
+    const reloaded = await loadUserData();
+
+    expect(reloaded.pins.map((pin) => pin.url)).toEqual(['https://survives.example/']);
+    // ...and it is adopted back into the synced copy on the next boot.
+    expect(reloaded.adoptedFromLocal).toBe(true);
+  });
+
+  it('lets a newer synced list win over a stale local mirror', async () => {
+    // The other direction: device B pinned something, and this device's mirror is
+    // older. The synced copy must win, or the two devices would fight forever.
+    const chrome = createFakeChrome({
+      sync: {
+        [PINS_KEY]: {
+          updatedAt: 2_000,
+          pins: [{ url: 'https://newer.example/', title: 'Newer', addedAt: 1, order: 0 }],
+        },
+      },
+      local: {
+        [PINS_MIRROR_KEY]: {
+          updatedAt: 1_000,
+          pins: [{ url: 'https://older.example/', title: 'Older', addedAt: 1, order: 0 }],
+        },
+      },
+    });
+    chrome.install();
+
+    const loaded = await loadUserData();
+
+    expect(loaded.pins.map((pin) => pin.url)).toEqual(['https://newer.example/']);
+    expect(loaded.adoptedFromLocal).toBe(false);
+  });
+
+  it('never resurrects pins from an older mirror when the synced list is an empty decision', async () => {
+    // "Unpin everything" is a decision. A mirror written before it must not bring
+    // the pins back — the stamp ordering is what distinguishes the two.
+    const chrome = createFakeChrome({
+      sync: { [PINS_KEY]: { updatedAt: 2_000, pins: [] } },
+      local: {
+        [PINS_MIRROR_KEY]: {
+          updatedAt: 1_000,
+          pins: [{ url: 'https://gone.example/', title: 'Gone', addedAt: 1, order: 0 }],
+        },
+      },
+    });
+    chrome.install();
+
+    const loaded = await loadUserData();
+
+    expect(loaded.pins).toEqual([]);
+    expect(loaded.adoptedFromLocal).toBe(false);
+  });
+
+  it('trims an over-budget pin list for the synced copy only', async () => {
+    // The 48-pin cap is not a byte guarantee: long titles can exceed the item
+    // budget well below it. The written copy is trimmed, the device keeps all of
+    // them, and the settings surface is told.
+    const chrome = createFakeChrome();
+    chrome.install();
+    await bootstrapState();
+
+    const longTitle = 'A'.repeat(400);
+    for (let index = 0; index < 30; index += 1) {
+      pinFor(`https://long.example/${index}`, `${longTitle} ${index}`);
+    }
+    await flushUserData();
+    await flushMicrotasks();
+
+    const stored = chrome.storage.sync.data[PINS_KEY] as { pins: { url: string }[] };
+    const storedBytes = JSON.stringify(stored).length;
+    expect(stored.pins.length).toBeLessThan(30);
+    expect(storedBytes).toBeLessThanOrEqual(SYNC_ITEM_BUDGET);
+    // The device keeps everything...
+    expect(userData.value.pins).toHaveLength(30);
+    // ...and the mismatch is reported rather than hidden.
+    expect(pinsNotice.value).toBe('quota');
+    // The export path reads the same signal, so it carries the full list too.
+    expect(userData.value.pins).toHaveLength(30);
+  });
+
+  it('refuses a pin at PIN_CAP instead of dropping the oldest one', async () => {
+    const chrome = createFakeChrome();
+    chrome.install();
+    await bootstrapState();
+
+    for (let index = 0; index < PIN_CAP; index += 1) {
+      pinFor(`https://cap.example/${index}`, `Cap ${index}`);
+    }
+    expect(userData.value.pins).toHaveLength(PIN_CAP);
+
+    const outcome = pinFor('https://cap.example/overflow', 'Overflow');
+    expect(outcome.full).toBe(true);
+    expect(pinsNotice.value).toBe('full');
+    // The list is unchanged: nothing curated was dropped to make room.
+    expect(userData.value.pins).toHaveLength(PIN_CAP);
+    expect(userData.value.pins.some((pin) => pin.url.endsWith('overflow'))).toBe(false);
+
+    await flushUserData();
+    await flushMicrotasks();
+    const stored = chrome.storage.sync.data[PINS_KEY] as { pins: { url: string }[] };
+    expect(stored.pins).toHaveLength(PIN_CAP);
   });
 });

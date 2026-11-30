@@ -8,7 +8,20 @@ import {
   type BootstrapResult,
 } from '@/core/state/bootstrap';
 import { settings } from '@/core/state/signals';
-import { DATA_KEY, SETTINGS_KEY, cloneDefaults, type Settings } from '@/core/settings/types';
+import {
+  DATA_KEY,
+  PINS_KEY,
+  PINS_MIRROR_KEY,
+  SETTINGS_KEY,
+  cloneDefaults,
+  type Settings,
+} from '@/core/settings/types';
+
+/** The stored pin shape: records plus the stamp that orders the two copies. */
+interface StoredPins {
+  updatedAt: number;
+  pins: { url: string; order: number }[];
+}
 import { updateSettings } from '@/core/settings/store';
 import { isUserDataHydrated, pinFor, userData } from '@/core/userdata/store';
 import type { UserData } from '@/core/userdata/model';
@@ -56,8 +69,11 @@ describe('bootstrapState on a first run', () => {
     expectFreshData(chrome.storage.local.data[DATA_KEY]);
     expect(isUserDataHydrated()).toBe(true);
     expect(chrome.storage.sync.data[SETTINGS_KEY]).toEqual(cloneDefaults());
-    expect(Object.keys(chrome.storage.local.data)).toEqual([DATA_KEY]);
-    expect(Object.keys(chrome.storage.sync.data)).toEqual([SETTINGS_KEY]);
+    // The synced pin key and its local mirror are seeded on a fresh profile too, so
+    // the first pin a user adds is a change to an existing list.
+    expect(Object.keys(chrome.storage.local.data).sort()).toEqual([DATA_KEY, PINS_MIRROR_KEY].sort());
+    expect(Object.keys(chrome.storage.sync.data).sort()).toEqual([SETTINGS_KEY, PINS_KEY].sort());
+    expect((chrome.storage.sync.data[PINS_KEY] as StoredPins).pins).toEqual([]);
     expect(chrome.bookmarks.getTree).not.toHaveBeenCalled();
   });
 
@@ -128,11 +144,13 @@ describe('bootstrapState with legacy v2 state', () => {
     await bootstrapState();
 
     const storedSettings = chrome.storage.sync.data[SETTINGS_KEY] as Settings;
+    const storedPins = (chrome.storage.sync.data[PINS_KEY] as StoredPins).pins;
     const storedData = chrome.storage.local.data[DATA_KEY] as UserData;
     expect(storedSettings.theme).toBe('dark');
     expect(storedSettings.search.engine).toBe('duckduckgo');
     expect(storedSettings.folders.hiddenIds).toEqual(['10', '11']);
-    expect(storedData.pins.map((pin) => pin.url)).toEqual([
+    // Pins are a preference and sync (ADR-028); recents stay device-local.
+    expect(storedPins.map((pin) => pin.url)).toEqual([
       'https://a.example/',
       'https://b.example/',
     ]);
@@ -151,9 +169,9 @@ describe('bootstrapState with legacy v2 state', () => {
     expect(chrome.storage.sync.data['markTabSettings']).toEqual(V2_LEGACY);
     expect('rainbowBookmarkSettings' in chrome.storage.sync.data).toBe(false);
     expect(Object.keys(chrome.storage.sync.data).sort()).toEqual(
-      ['markTabSettings', SETTINGS_KEY].sort(),
+      ['markTabSettings', SETTINGS_KEY, PINS_KEY].sort(),
     );
-    expect(Object.keys(chrome.storage.local.data)).toEqual([DATA_KEY]);
+    expect(Object.keys(chrome.storage.local.data).sort()).toEqual([DATA_KEY, PINS_MIRROR_KEY].sort());
   });
 
   it('prefers state that is already stored under the v3 keys', async () => {
@@ -178,7 +196,16 @@ describe('bootstrapState with legacy v2 state', () => {
     expect(result.source).toBe('none');
     expect(result.legacyLeftInPlace).toBe(false);
     expect(settings.value.theme).toBe('light');
+    // A pre-ADR-028 install kept its pins in the local blob; they are adopted and
+    // written to the synced key rather than replaced with an empty list.
     expect(userData.value.pins.map((pin) => pin.url)).toEqual(['https://p.example/']);
+    const seeded = chrome.storage.sync.data[PINS_KEY] as StoredPins;
+    expect(seeded.pins).toEqual([{ url: 'https://p.example/', title: 'P', addedAt: 5, order: 0 }]);
+    expect(seeded.updatedAt).toBeGreaterThan(0);
+    // ...and the local copy is left in place for a downgrade.
+    expect((chrome.storage.local.data[DATA_KEY] as UserData).pins.map((pin) => pin.url)).toEqual([
+      'https://p.example/',
+    ]);
   });
 
   it('seeds missing user data without touching stored settings', async () => {
@@ -200,11 +227,18 @@ describe('bootstrapState subscriptions', () => {
     chrome.install();
 
     const result = await bootstrapState();
-    expect(chrome.storage.onChanged.listeners.size).toBe(2);
+    // settings (sync), pins (sync), the local pin mirror and recents (local) each
+    // subscribe once.
+    expect(chrome.storage.onChanged.listeners.size).toBe(4);
 
     chrome.storage.emit('sync', SETTINGS_KEY, { theme: 'dark' });
+    chrome.storage.emit('sync', PINS_KEY, {
+      updatedAt: 10,
+      pins: [{ url: 'https://p.example/', title: 'P', addedAt: 1, order: 0 }],
+    });
     chrome.storage.emit('local', DATA_KEY, { schema: 1, pins: [], recent: [{ url: 'https://x/', title: '', ts: 1 }] });
     expect(settings.value.theme).toBe('dark');
+    expect(userData.value.pins.map((pin) => pin.url)).toEqual(['https://p.example/']);
     expect(userData.value.recent.map((item) => item.url)).toEqual(['https://x/']);
 
     result.dispose();
@@ -220,14 +254,32 @@ describe('raw key helpers', () => {
     const chrome = createFakeChrome();
     chrome.install();
 
-    expect(await readRawKeys()).toEqual({ [SETTINGS_KEY]: undefined, [DATA_KEY]: undefined });
+    expect(await readRawKeys()).toEqual({
+      [SETTINGS_KEY]: undefined,
+      [PINS_KEY]: undefined,
+      [DATA_KEY]: undefined,
+    });
 
     await writeRawKey(SETTINGS_KEY, { theme: 'dark' });
-    await writeRawKey(DATA_KEY, { pins: [] });
+    await writeRawKey(PINS_KEY, {
+      updatedAt: 1,
+      pins: [{ url: 'https://p.example/', title: 'P', addedAt: 1, order: 0 }],
+    });
+    await writeRawKey(DATA_KEY, { pins: [], recent: [] });
 
     expect(chrome.storage.sync.data[SETTINGS_KEY]).toEqual({ theme: 'dark' });
-    expect(chrome.storage.local.data[DATA_KEY]).toEqual({ pins: [] });
-    expect(await readRawKeys()).toEqual({ [SETTINGS_KEY]: { theme: 'dark' }, [DATA_KEY]: { pins: [] } });
+    expect(chrome.storage.local.data[DATA_KEY]).toEqual({ pins: [], recent: [] });
+    expect((chrome.storage.sync.data[PINS_KEY] as StoredPins).pins).toEqual([
+      { url: 'https://p.example/', title: 'P', addedAt: 1, order: 0 },
+    ]);
+    expect(await readRawKeys()).toEqual({
+      [SETTINGS_KEY]: { theme: 'dark' },
+      [PINS_KEY]: {
+        updatedAt: 1,
+        pins: [{ url: 'https://p.example/', title: 'P', addedAt: 1, order: 0 }],
+      },
+      [DATA_KEY]: { pins: [], recent: [] },
+    });
   });
 
   it('flushes both stores in one call', async () => {
@@ -242,7 +294,7 @@ describe('raw key helpers', () => {
 
     const storedSettings = chrome.storage.sync.data[SETTINGS_KEY] as Settings;
     expect(storedSettings.theme).toBe('dark');
-    const storedData = chrome.storage.local.data[DATA_KEY] as UserData;
-    expect(storedData.pins.map((pin) => pin.url)).toEqual(['https://p.example/']);
+    const storedPins = (chrome.storage.sync.data[PINS_KEY] as StoredPins).pins;
+    expect(storedPins.map((pin) => pin.url)).toEqual(['https://p.example/']);
   });
 });

@@ -1,7 +1,14 @@
 import { atWordBoundary, indexOfHit, subsequenceHit, tokenize } from '../util/fuzzy';
 import type { BookmarkEntry, BookmarkIndexData, FolderEntry } from './types';
 
-export type MatchField = 'title' | 'host' | 'path' | 'url';
+/**
+ * Fields a token can match, in the order the scorer tries them.
+ *
+ * `initials` is last and lowest on purpose: it exists so `sql` finds `书签栏`,
+ * not so an incidental letter sequence outranks the title it is an abbreviation
+ * of.
+ */
+export type MatchField = 'title' | 'host' | 'path' | 'url' | 'initials';
 
 export interface BookmarkHit {
   kind: 'bookmark';
@@ -14,7 +21,7 @@ export interface FolderHit {
   kind: 'folder';
   folder: FolderEntry;
   score: number;
-  field: 'title' | 'path';
+  field: 'title' | 'path' | 'initials';
 }
 
 export interface SearchOptions {
@@ -39,8 +46,14 @@ export interface SearchOutcome {
   elapsedMs: number;
 }
 
-const FIELD_BASE: Record<MatchField, number> = { title: 1000, host: 620, path: 420, url: 260 };
-const FIELD_ORDER: readonly MatchField[] = ['title', 'host', 'path', 'url'];
+const FIELD_BASE: Record<MatchField, number> = {
+  title: 1000,
+  host: 620,
+  path: 420,
+  url: 260,
+  initials: 210,
+};
+const FIELD_ORDER: readonly MatchField[] = ['title', 'host', 'path', 'url', 'initials'];
 
 function nowMs(): number {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -74,8 +87,11 @@ interface TokenMatch {
 }
 
 const NO_MATCH: TokenMatch = { score: 0, field: 'title' };
-/** Folder hits only ever match on a title or a folder path. */
-const FOLDER_NO_MATCH: { score: number; field: 'title' | 'path' } = { score: 0, field: 'title' };
+/** Folder hits only ever match on a title, a folder path, or a title's initials. */
+const FOLDER_NO_MATCH: { score: number; field: 'title' | 'path' | 'initials' } = {
+  score: 0,
+  field: 'title',
+};
 
 function bestField(entry: BookmarkEntry, token: string): TokenMatch | null {
   let bestScore = 0;
@@ -89,7 +105,9 @@ function bestField(entry: BookmarkEntry, token: string): TokenMatch | null {
           ? entry.sHost
           : field === 'path'
             ? entry.sPath
-            : entry.sUrl;
+            : field === 'url'
+              ? entry.sUrl
+              : entry.sInitials;
     if (!hay) continue;
     const score = fieldScore(hay, token, FIELD_BASE[field]);
     if (score > bestScore) {
@@ -103,13 +121,23 @@ function bestField(entry: BookmarkEntry, token: string): TokenMatch | null {
 function folderMatch(
   folder: FolderEntry,
   token: string,
-): { score: number; field: 'title' | 'path' } | null {
+): { score: number; field: 'title' | 'path' | 'initials' } | null {
   const titleScore = fieldScore(folder.sTitle, token, FIELD_BASE.title);
   const pathScore = folder.sPath ? fieldScore(folder.sPath, token, FIELD_BASE.path) : 0;
-  if (titleScore === 0 && pathScore === 0) return null;
-  return titleScore >= pathScore
-    ? { score: titleScore, field: 'title' }
-    : { score: pathScore, field: 'path' };
+  const initialsScore = folder.sInitials
+    ? fieldScore(folder.sInitials, token, FIELD_BASE.initials)
+    : 0;
+  let best = titleScore;
+  let field: 'title' | 'path' | 'initials' = 'title';
+  if (pathScore > best) {
+    best = pathScore;
+    field = 'path';
+  }
+  if (initialsScore > best) {
+    best = initialsScore;
+    field = 'initials';
+  }
+  return best === 0 ? null : { score: best, field };
 }
 
 /**
@@ -187,7 +215,7 @@ export function searchIndex(
     const folder = folders[i] as FolderEntry;
     if (excluded?.has(folder.id)) continue;
     let total = 0;
-    let matchedField: 'title' | 'path' = 'title';
+    let matchedField: 'title' | 'path' | 'initials' = 'title';
     let allMatched = true;
     for (let t = 0; t < tokens.length; t += 1) {
       const match = folderMatch(folder, tokens[t] as string) ?? FOLDER_NO_MATCH;

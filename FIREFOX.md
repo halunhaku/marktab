@@ -49,7 +49,7 @@ Chrome 的构建、校验和商店发布链路（`npm run build`、`npm run rele
 | 项目 | Chrome 版 | Firefox 版 |
 | --- | --- | --- |
 | 后台 | `background.service_worker`（模块） | `background.scripts`（模块事件页） |
-| 权限 | `bookmarks`、`favicon`、`search`、`storage`、`activeTab` | `bookmarks`、`storage`、`activeTab` |
+| 权限 | `bookmarks`、`favicon`、`storage`、`activeTab` | `bookmarks`、`storage`、`activeTab` |
 | 书签图标 | 浏览器本地 `/_favicon/` 缓存，不发请求 | 向书签所属站点请求 `https://<host>/favicon.ico`，失败回退首字母块 |
 | 打开书签管理器 | `chrome://bookmarks/` | 无对应页面，相关入口隐藏 |
 | 最低版本 | Chrome 114 | Firefox 112 |

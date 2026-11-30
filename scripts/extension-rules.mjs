@@ -27,7 +27,15 @@ export const REQUIRED_RUNTIME_FILES = [
   '_locales/zh_CN/messages.json',
 ];
 
-export const ALLOWED_PERMISSIONS = ['activeTab', 'bookmarks', 'favicon', 'search', 'storage'];
+/**
+ * Exactly four, and `search` is deliberately absent (ADR-027).
+ *
+ * The permission used to be declared for the palette's web-search row, but that
+ * row never called `chrome.search.query`: it builds a search URL and navigates.
+ * A declared permission the code does not use is a claim the privacy policy
+ * cannot back, and Chrome shows it to every user on install.
+ */
+export const ALLOWED_PERMISSIONS = ['activeTab', 'bookmarks', 'favicon', 'storage'];
 export const REQUIRED_ICON_SIZES = ['16', '32', '48', '128'];
 
 /** Budgets: a new tab page must stay small, and every byte is a cold start. */

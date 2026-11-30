@@ -19,8 +19,11 @@ MarkTab 会保存少量属于它自己的数据：
 - 偏好设置（`marktab:settings:v3`，保存在浏览器同步存储 `chrome.storage.sync`）：主题、语言、密度、
   动效、导航栏折叠状态、首页各区域的显示开关与数量、文件夹视图与排序、被隐藏的文件夹 ID、搜索引擎
   选择、是否在新标签页打开、是否显示站点图标。
-- MarkTab 自己的数据（`marktab:data:v3`，保存在浏览器本地存储 `chrome.storage.local`）：固定书签
-  列表（含顺序）和通过 MarkTab 打开的书签记录（去重后最多 200 条）。
+- 固定书签列表（`marktab:pins:v3`，保存在浏览器**同步**存储 `chrome.storage.sync`；同一份列表还会
+  写入本机的 `marktab:pins-mirror:v3`，以便同步失败时改动不丢失）：你亲手固定的书签及其顺序，最多
+  48 条。固定是你主动做的选择，性质和偏好设置一样，所以跟随浏览器账号同步。
+- 通过 MarkTab 打开的书签记录（`marktab:data:v3`，保存在浏览器**本地**存储 `chrome.storage.local`）：
+  去重后最多 200 条。这是本机的浏览痕迹，只留在这台设备上，不参与同步。
 - 两个仅在设备本地保存的键（`localStorage`）：`marktab.appearance.v3`（首屏绘制缓存，用于避免主题
   闪烁）和 `marktab.onboarding.v3`（首次使用引导是否已确认）。
 
@@ -63,20 +66,22 @@ MarkTab 不加载、不执行远程托管的代码。扩展的 HTML、CSS、Java
 
 ## 权限说明
 
-MarkTab 的权限固定为五项，每一项都对应可验证的功能：
+MarkTab 的权限固定为四项，每一项都对应可验证的功能：
 
 - `bookmarks`：读取书签树以建立索引、展示书签与文件夹并统计数量；只有在你主动操作（例如在弹窗中
   「收藏当前页面」，或重命名、移动、删除书签）时才会写入书签。
 - `favicon`：使用浏览器内置的 favicon 服务显示书签对应网站的图标。
-- `search`：只在你主动提交网页搜索时，通过浏览器搜索 API 使用你的默认搜索引擎。
 - `storage`：保存上文列出的偏好设置与 MarkTab 自身数据。
 - `activeTab`：只在你点击弹窗中的「收藏当前页面」时读取当前标签页的标题和网址，用于创建书签。
 
 MarkTab 不申请 `tabs` 权限（它会暴露所有打开标签页的网址），也不申请任何主机权限、可选权限或内容脚本
 权限。
 
-Firefox 版只申请前三项中的 `bookmarks`、`storage`、`activeTab`：Firefox 没有 `favicon` 与 `search`
-权限可申请，`favicon` 由上文所述的站点图标请求替代，`search` 未被代码使用。
+MarkTab 也不再申请 `search` 权限（ADR-027）：网页搜索由扩展自己按你选择的搜索引擎拼出地址再跳转，
+从不调用浏览器的搜索 API，因此这个权限没有任何功能依赖它，也就不该出现在安装提示里。
+
+Firefox 版只申请 `bookmarks`、`storage`、`activeTab` 三项：Firefox 没有 `favicon` 权限可申请，
+`favicon` 由上文所述的站点图标请求替代。
 
 ## 从 MarkTab 2.x 升级
 
@@ -116,9 +121,13 @@ MarkTab saves a small amount of data of its own:
 - **Preferences** (`marktab:settings:v3`, in `chrome.storage.sync`): theme, language, density,
   motion, rail collapsed state, home-section visibility and counts, folder view and sort mode,
   hidden folder IDs, search engine choice, open-in-new-tab and show-favicons.
-- **MarkTab's own data** (`marktab:data:v3`, in `chrome.storage.local`): the pinned bookmark list
-  (including its order) and the bookmarks opened through MarkTab, deduplicated and capped at 200
-  entries.
+- **The pinned list** (`marktab:pins:v3`, in `chrome.storage.sync` — mirrored on this device as
+  `marktab:pins-mirror:v3` so a rejected sync write does not lose the change): the bookmarks you
+  pinned yourself, in your order, capped at 48. Pinning is a choice you made, so it follows your
+  browser profile the same way preferences do.
+- **The bookmarks you opened through MarkTab** (`marktab:data:v3`, in `chrome.storage.local`):
+  deduplicated and capped at 200 entries. This is this machine's activity, so it stays on this
+  machine and is never synced.
 - **Two device-local keys** (`localStorage`): `marktab.appearance.v3` (a first-paint cache that
   prevents a theme flash) and `marktab.onboarding.v3` (whether the first-run card was
   acknowledged).
@@ -171,14 +180,12 @@ event handlers and remote script/stylesheet references are rejected by the relea
 
 ## Permissions
 
-MarkTab requests exactly five permissions, each tied to verifiable behaviour:
+MarkTab requests exactly four permissions, each tied to verifiable behaviour:
 
 - `bookmarks`: reads the bookmark tree to build the index, display bookmarks and folders, and
   count them; it writes a bookmark only in response to an explicit action of yours (such as
   "bookmark the current page" in the popup, or renaming, moving or deleting a bookmark).
 - `favicon`: displays bookmark icons through the browser's built-in favicon service.
-- `search`: uses your default search engine through the browser's search API, only when you
-  actively submit a web search.
 - `storage`: saves the preferences and MarkTab-owned data described above.
 - `activeTab`: reads the current tab's title and URL only when you click "bookmark the current
   page" in the popup, so that action can create the bookmark.
@@ -186,9 +193,14 @@ MarkTab requests exactly five permissions, each tied to verifiable behaviour:
 MarkTab does not request `tabs` (which would expose the URL of every open tab), nor any host
 permission, optional permission or content-script access.
 
+MarkTab does not request `search` either (ADR-027): web search is performed by building the URL
+for the engine you picked and navigating to it, so `chrome.search` is never called and the
+permission existed only as an install-time prompt. Removing it changes nothing about how a
+search is submitted — the query still leaves for your configured engine, exactly once, on
+`Mod+Enter`.
+
 The Firefox build requests only `bookmarks`, `storage` and `activeTab`: Firefox has no
-`favicon` or `search` permission to grant, the icon is fetched from the site as described
-above, and `search` is not used by the code.
+`favicon` permission to grant, and the icon is fetched from the site as described above.
 
 ## Upgrading from MarkTab 2.x
 

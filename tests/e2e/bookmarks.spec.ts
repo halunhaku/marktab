@@ -1,5 +1,5 @@
 import type { Page, Worker } from '@playwright/test';
-import { expect, test, MOD, readStored, seedBookmarks, DATA_KEY, SETTINGS_KEY, type SeedNode } from './fixtures';
+import { expect, test, MOD, readStored, seedBookmarks, PINS_KEY, SETTINGS_KEY, type SeedNode } from './fixtures';
 
 /**
  * The data path: reading the browser tree, keeping up with changes made outside
@@ -151,7 +151,7 @@ test.describe('bookmark data', () => {
 
     // The write is debounced; pagehide must flush it before the reload.
     await expect
-      .poll(async () => (await readStored<{ pins: unknown[] }>(worker, 'local', DATA_KEY))?.pins.length)
+      .poll(async () => (await readStored<{ pins: unknown[] }>(worker, 'sync', PINS_KEY))?.pins.length)
       .toBe(1);
 
     await newTab.reload({ waitUntil: 'domcontentloaded' });
@@ -252,7 +252,11 @@ test.describe('bookmark data', () => {
     await newTab.getByRole('button', { name: 'Move down' }).first().click();
     await expect(cards.nth(0)).toHaveAttribute('data-url', 'https://developer.mozilla.org/');
     await expect
-      .poll(async () => (await readStored<{ pins: { url: string }[] }>(worker, 'local', DATA_KEY))?.pins.map((pin) => pin.url))
+      .poll(async () =>
+        (await readStored<{ pins: { url: string }[] }>(worker, 'sync', PINS_KEY))?.pins.map(
+          (pin) => pin.url,
+        ),
+      )
       .toEqual(['https://developer.mozilla.org/', 'https://github.com/']);
   });
 

@@ -1,5 +1,5 @@
 import { readKey, writeKey } from '../platform/storage';
-import { DATA_KEY, LEGACY_SETTINGS_KEYS, SETTINGS_KEY, cloneDefaults } from '../settings/types';
+import { DATA_KEY, LEGACY_SETTINGS_KEYS, PINS_KEY, SETTINGS_KEY, cloneDefaults } from '../settings/types';
 import type { Settings } from '../settings/types';
 import type { UserData } from '../userdata/model';
 import { hasLegacyPayload, migrateLegacyState } from '../settings/migrate';
@@ -15,6 +15,7 @@ import {
   flushUserData,
   loadUserData,
   markUserDataHydrated,
+  persistPinsNow,
   persistUserDataNow,
   replaceUserData,
   watchUserData,
@@ -46,27 +47,31 @@ async function readLegacyPayload(): Promise<Record<string, unknown>> {
  * Loads MarkTab state once per page, migrating v1/v2 data on first run.
  *
  * Guarantees:
- *  - only ever writes the two namespaced v3 keys;
+ *  - only ever writes the namespaced v3 keys;
  *  - never deletes or rewrites a legacy key;
  *  - never touches browser bookmarks;
  *  - never seeds defaults over state that another context committed while this
  *    one was still reading (the worker and a page bootstrap concurrently);
+ *  - adopts the pins a pre-ADR-028 install left in `storage.local` instead of
+ *    seeding an empty synced list over them;
  *  - idempotent: a second call returns the first result instead of re-migrating.
  */
 export function bootstrapState(): Promise<BootstrapResult> {
   if (running) return running;
   running = (async (): Promise<BootstrapResult> => {
-    const [settingsRead, dataRead] = await Promise.all([
+    const [settingsRead, pinsRead, dataRead] = await Promise.all([
       readKey<unknown>('sync', SETTINGS_KEY),
+      readKey<unknown>('sync', PINS_KEY),
       readKey<unknown>('local', DATA_KEY),
     ]);
 
     await loadSettingsFromStorage();
-    await loadUserData();
+    const loaded = await loadUserData();
 
     // A read that *failed* is not an absent key: writing on top of it could
     // destroy data we simply could not see.
     const settingsMissing = settingsRead.value === undefined && settingsRead.error === undefined;
+    const pinsMissing = pinsRead.value === undefined && pinsRead.error === undefined;
     const dataMissing = dataRead.value === undefined && dataRead.error === undefined;
 
     // Migration is a first-run upgrade, so it needs both halves to be absent.
@@ -103,6 +108,22 @@ export function bootstrapState(): Promise<BootstrapResult> {
     // commit its own state in between, so each key is re-read immediately before
     // its seed write and anything that appeared is adopted. Seeding over it would
     // replace a committed migration with defaults.
+    // The synced pin key is seeded whenever it is absent, so `loadUserData()`
+    // above already adopted whatever a pre-ADR-028 install left in the local
+    // blob. An existing key — even an empty list — is left alone: "unpin
+    // everything" is a decision that a stale local copy must not undo.
+    if (!migrated && pinsMissing) {
+      const latePins = await readKey<unknown>('sync', PINS_KEY);
+      if (latePins.value !== undefined) {
+        // The worker committed its own list while this page was reading.
+        await loadUserData();
+      } else if (loaded.adoptedFromLocal) {
+        // Move this device's existing pins into the synced key. The local copy is
+        // kept, so a downgrade to 3.2.0 still finds its pins.
+        await persistPinsNow();
+      }
+    }
+
     if (!migrated && dataMissing) {
       const lateData = await readKey<unknown>('local', DATA_KEY);
       if (lateData.value !== undefined) {
@@ -188,15 +209,22 @@ export function installPersistenceHooks(
   };
 }
 
+/** Which area each MarkTab key belongs to; the pin key syncs (ADR-028). */
+const KEY_AREA: Record<string, 'sync' | 'local'> = {
+  [SETTINGS_KEY]: 'sync',
+  [PINS_KEY]: 'sync',
+  [DATA_KEY]: 'local',
+};
+
 export async function readRawKeys(): Promise<Record<string, unknown>> {
-  const [settingsRead, dataRead] = await Promise.all([
-    readKey<unknown>('sync', SETTINGS_KEY),
-    readKey<unknown>('local', DATA_KEY),
-  ]);
-  return { [SETTINGS_KEY]: settingsRead.value, [DATA_KEY]: dataRead.value };
+  const keys = Object.keys(KEY_AREA);
+  const values = await Promise.all(
+    keys.map(async (key) => (await readKey<unknown>(KEY_AREA[key] as 'sync' | 'local', key)).value),
+  );
+  return Object.fromEntries(keys.map((key, index) => [key, values[index]]));
 }
 
 export async function writeRawKey(key: string, value: unknown): Promise<void> {
-  const area = key === SETTINGS_KEY ? 'sync' : 'local';
+  const area = KEY_AREA[key] ?? 'local';
   await writeKey(area, key, value);
 }

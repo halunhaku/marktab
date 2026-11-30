@@ -52,6 +52,14 @@ export default defineConfig({
           chunk.name === 'background' ? 'background.js' : 'assets/[name]-[hash].js',
         chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash][extname]',
+        /**
+         * The pinyin table (~21 KB) is only reachable from the search index, which
+         * only the new tab page builds. Left to Rollup's default sharing, the
+         * table lands in the chunk `popup.html` also preloads — a toolbar popup
+         * that opens in a few hundred milliseconds would pay for a search it never
+         * runs. Pinning it to its own chunk keeps the popup's cold start flat.
+         */
+        manualChunks: (id) => (id.includes('/core/util/pinyin') ? 'pinyin' : undefined),
       },
     },
   },

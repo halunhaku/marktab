@@ -129,6 +129,8 @@ export const en = {
 
   'toast.pinned': 'Pinned to MarkTab',
   'toast.unpinned': 'Removed from pinned',
+  'toast.pinLimit':
+    'Pinned list is full ({cap} items). Unpin something first — MarkTab never drops a pin for you.',
   'toast.copied': 'Copied to clipboard',
   'toast.copyFailed': 'Could not copy',
   'toast.removed': 'Deleted “{title}”',
@@ -194,6 +196,8 @@ export const en = {
   'settings.version': 'Version',
   'settings.storageWarning.trimmed':
     'Only part of your hidden-folder list could be synced: the settings payload is over the sync quota.',
+  'settings.storageWarning.pinsTrimmed':
+    'Your pinned list is too large to sync in full. It stays complete on this device and in an export; other devices see the first part.',
   'settings.storageWarning.failed':
     'Your last change could not be saved on this device. MarkTab retries on the next change.',
   'settings.privacy': 'Privacy',

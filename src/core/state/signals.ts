@@ -15,5 +15,6 @@ export {
   recentByUrl,
   searchWeights,
   userDataWriteError,
+  pinsNotice,
 } from '../userdata/store';
 export { bookmarkIndex, indexStatus, indexError, indexRevision } from '../bookmarks/store';

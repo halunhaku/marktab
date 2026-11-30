@@ -1,4 +1,4 @@
-import { RECENT_CAP, DATA_SCHEMA } from '../settings/types';
+import { RECENT_CAP, PIN_CAP, DATA_SCHEMA } from '../settings/types';
 
 export interface PinRecord {
   url: string;
@@ -112,21 +112,24 @@ export function reindexPins(pins: readonly PinRecord[]): PinRecord[] {
 export function addPin(
   data: UserData,
   input: { url: string; title: string; now?: number },
-): { data: UserData; changed: boolean } {
+): { data: UserData; changed: boolean; full: boolean } {
   const url = input.url;
-  if (!url) return { data, changed: false };
+  if (!url) return { data, changed: false, full: false };
   const existing = data.pins.find((pin) => pin.url === url);
   const now = input.now ?? Date.now();
   if (existing) {
-    if (existing.title === input.title) return { data, changed: false };
+    if (existing.title === input.title) return { data, changed: false, full: false };
     const pins = data.pins.map((pin) => (pin.url === url ? { ...pin, title: input.title } : pin));
-    return { data: { ...data, pins }, changed: true };
+    return { data: { ...data, pins }, changed: true, full: false };
   }
+  // New pins stop at the cap; an oversized list that already exists is left
+  // alone so nothing a user curated disappears behind their back.
+  if (data.pins.length >= PIN_CAP) return { data, changed: false, full: true };
   const pins = reindexPins([
     ...data.pins,
     { url, title: input.title, addedAt: now, order: data.pins.length },
   ]);
-  return { data: { ...data, pins }, changed: true };
+  return { data: { ...data, pins }, changed: true, full: false };
 }
 
 export function removePin(data: UserData, url: string): { data: UserData; changed: boolean } {
@@ -138,13 +141,13 @@ export function removePin(data: UserData, url: string): { data: UserData; change
 export function togglePin(
   data: UserData,
   input: { url: string; title: string; now?: number },
-): { data: UserData; pinned: boolean } {
+): { data: UserData; pinned: boolean; full: boolean } {
   if (data.pins.some((pin) => pin.url === input.url)) {
     const result = removePin(data, input.url);
-    return { data: result.data, pinned: false };
+    return { data: result.data, pinned: false, full: false };
   }
   const result = addPin(data, input);
-  return { data: result.data, pinned: true };
+  return { data: result.data, pinned: result.changed, full: result.full };
 }
 
 export function movePin(data: UserData, from: number, to: number): { data: UserData; changed: boolean } {

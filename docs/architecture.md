@@ -44,7 +44,7 @@ Runtime dependencies are exactly `preact` and `@preact/signals`; everything else
 | `bookmarks/index.ts` | `buildIndex(tree)`: one non-recursive pass over the bookmark tree into a flat, search-ready index. Every string the matcher needs (`sTitle`, `sUrl`, `sHost`, `sPath`) is lower-cased exactly once, and folders carry both `count` (direct) and `total` (with descendants). Also `EMPTY_INDEX` and `isIndexEmpty()`. |
 | `bookmarks/search.ts` | `searchIndex(index, query, options)` plus `highlightRanges()`. Ranking is described in §5. |
 | `bookmarks/store.ts` | Owns `bookmarkIndex`, `indexStatus`, `indexError`, `indexRevision`. `reloadBookmarks()` single-flights the tree read; `startBookmarkSync()` subscribes to `onCreated`/`onRemoved`/`onChanged`/`onMoved`/`onChildrenReordered`/`onImportBegan` plus `onImportEnded` through a 220 ms debounce; `refreshBookmarksNow()` bypasses the debounce after the app's own mutations. |
-| `settings/types.ts` | The settings model, `DEFAULT_SETTINGS`, `cloneDefaults()`, and every storage constant: `SETTINGS_KEY` (`marktab:settings:v3`), `DATA_KEY` (`marktab:data:v3`), `SETTINGS_SCHEMA` (3), `DATA_SCHEMA` (1), `LEGACY_SETTINGS_KEYS`, `RECENT_CAP` (200), `HIDDEN_FOLDER_CAP` (2000), the `recentCount`/`pinnedLimit` bounds, and `SYNC_ITEM_BUDGET` (6 KiB). |
+| `settings/types.ts` | The settings model, `DEFAULT_SETTINGS`, `cloneDefaults()`, and every storage constant: `SETTINGS_KEY` (`marktab:settings:v3`), `PINS_KEY` (`marktab:pins:v3`), `DATA_KEY` (`marktab:data:v3`), `SETTINGS_SCHEMA` (3), `DATA_SCHEMA` (1), `LEGACY_SETTINGS_KEYS`, `RECENT_CAP` (200), `PIN_CAP` (48), `HIDDEN_FOLDER_CAP` (2000), the `recentCount`/`pinnedLimit` bounds, and `SYNC_ITEM_BUDGET` (6 KiB). |
 | `settings/normalize.ts` | Coerces any unknown payload into a valid `Settings`, so a hand-edited or partially migrated object can never crash a view. |
 | `settings/store.ts` | Owns the `settings` signal and `settingsStatus` / `settingsNotice` (`'sync-quota-trimmed'`, `'sync-write-failed'`). `updateSettings(patch)` merges and schedules a debounced write; `pruneForSync()` drops hidden ids until the payload fits the sync budget; `flushSettings()` forces the pending write; `persistSettingsNow()` writes even when nothing is scheduled; `watchSettings()` mirrors cross-tab changes. |
 | `settings/migrate.ts` | `migrateLegacyState({ markTabSettings, rainbowBookmarkSettings })` → `{ applied, source, settings, data }`, plus `hasLegacyPayload()`. Reads legacy themes, hidden folders, pins, recents, counts and search settings; anything unrecognised normalizes to defaults. |
@@ -127,7 +127,8 @@ Two flows feed the same pipeline:
 | --- | --- | --- |
 | Bookmark index | `core/bookmarks/store.ts` | Rebuilt wholesale from the tree; never patched incrementally (the tree is the source of truth). |
 | Settings | `core/settings/store.ts` | Debounced writes to `storage.sync`; `pruneForSync` guarantees the item stays inside the budget. |
-| Pins + recents | `core/userdata/store.ts` | Coalesced writes to `storage.local`, mirrored across tabs by `watchUserData()`. |
+| Pins | `core/userdata/store.ts` | Debounced writes to `storage.sync` under `PINS_KEY` **and** the local mirror; `prunePinsForSync` keeps the written copy inside the budget, and the newer stamp wins on load (ADR-028). |
+| Recents | `core/userdata/store.ts` | Debounced writes to `storage.local` under `DATA_KEY`, mirrored across tabs by `watchUserData()`. |
 | Route + palette open/query | `ui/state/router.ts` | Plain signals, deliberately not URL fragments: a new tab page must always start at Home and the back button must not walk through views. The only URL interaction is the popup's `?q=`, which is consumed and removed with `history.replaceState`. |
 | Menu, dialog | `ui/state/overlay.ts` | One menu and one dialog at a time, rendered by `MenuHost` / `DialogHost` (ADR-007). |
 | Toasts | `ui/state/toast.ts` | Queue rendered by `ToastHost`; carries undo payloads. |
@@ -144,7 +145,13 @@ layout.** `state/signals.ts` exists so read-only consumers do not import the wri
 somewhere (AND)**; each token contributes its best field score.
 
 Per-token field bases (`FIELD_BASE`): `title` **1000**, `host` **620**, `path` **420**,
-`url` **260**. A token is scored in that field order and the best field wins.
+`url` **260**, `initials` **210**. A token is scored in that field order and the best field wins.
+
+`initials` is the pinyin-initial form of the title (`书签栏` → `sql`, ADR-029). It is computed
+once per entry during the index build — from the title only, never from the URL or the folder
+path — and read straight from the entry in the scoring loop, so the per-keystroke path pays one
+extra `indexOf` and no allocation. It sits below `url` because an abbreviation is weaker evidence
+than the text it abbreviates: a bookmark literally titled `sql` must outrank `书签栏`.
 
 Match-quality multipliers inside a field:
 
@@ -182,7 +189,9 @@ when available.
 | Key | Area | Shape |
 | --- | --- | --- |
 | `marktab:settings:v3` | `storage.sync` | `Settings` + `schema: 3`: `theme`, `language`, `density`, `motion`, `railCollapsed`, `home` (`showClock`/`showPinned`/`showRecent`/`showFolders`, `recentCount` 3–24, `pinnedLimit` 4–40), `folders` (`view`, `sort`, `hiddenIds`), `search` (`engine`, `customTemplate`, `openInNewTab`, `showFavicons`). |
-| `marktab:data:v3` | `storage.local` | `UserData` + `schema: 1`: ordered `pins` and `recent` visits (deduped by URL, newest first, capped at `RECENT_CAP` = 200), plus an optional `migration` record. |
+| `marktab:pins:v3` | `storage.sync` | `{ updatedAt, pins }`: the ordered pin list (`{url, title, addedAt, order}[]`), capped at `PIN_CAP` = 48 when a pin is added. Synced, because pins are a curated preference (ADR-028). |
+| `marktab:pins-mirror:v3` | `storage.local` | `{ updatedAt, pins }`: the device-local mirror of the pin list. The newer stamp wins, so a rejected `storage.sync` write survives a reload instead of being replaced by the older synced copy (ADR-028). |
+| `marktab:data:v3` | `storage.local` | `UserData` + `schema: 1`: `recent` visits (deduped by URL, newest first, capped at `RECENT_CAP` = 200) plus an optional `migration` record. `pins` is written as an empty array so the payload stays a valid v3 `UserData` for a downgrade; the real list lives in the synced key. |
 | `marktab.appearance.v3` | `localStorage` | Paint cache: `{ theme, density, motion }` as *settings*, not resolved values. |
 | `marktab.onboarding.v3` | `localStorage` | `'dismissed'`. |
 | `markTabSettings`, `rainbowBookmarkSettings` | `storage.sync` | **Legacy.** Read once during migration; never written, never deleted. |
@@ -283,7 +292,7 @@ Deliberate settings: `target: 'chrome114'`, `modulePreload.polyfill: false` and
   `theme-boot.js`, all four icon sizes, both `_locales` catalogues);
 - banned file types are absent (`.map`, `.ts`/`.tsx`, `.md`);
 - the manifest matches the source manifest and `package.json` versions, `manifest_version` is 3,
-  permissions are exactly the five allowed, `host_permissions`/`optional_permissions` are empty,
+  permissions are exactly the four allowed, `host_permissions`/`optional_permissions` are empty,
   there are no content scripts, the extension-pages CSP is not permissive, the three entry names
   and `default_locale` are correct, `name`/`description` use `__MSG_…__`, and every icon size
   resolves to a built file;

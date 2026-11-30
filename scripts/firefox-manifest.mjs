@@ -7,9 +7,9 @@
  *  1. No `background.service_worker` (bug 1573659, still open). Firefox MV3 uses
  *     an event page declared as `background.scripts`, loaded as a module from
  *     Firefox 112 — which is therefore the minimum this build supports.
- *  2. No `favicon` and no `search` permission. Firefox has neither; the icons are
- *     fetched from the bookmark's own host (`src/core/platform/favicon.ts`), and
- *     `chrome.search` is never called.
+ *  2. No `favicon` permission. Firefox has none; the icons are fetched from the
+ *     bookmark's own host (`src/core/platform/favicon.ts`). `search` is absent
+ *     from both manifests: neither build calls `chrome.search` (ADR-027).
  *  3. `browser_specific_settings.gecko` with a fixed add-on id, required for
  *     `storage.sync` to work in a temporarily loaded (unsigned) add-on.
  */

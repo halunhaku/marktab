@@ -8,6 +8,7 @@ import {
   removeBookmark,
   renameBookmark,
 } from '@/core/platform/bookmarks';
+import { PIN_CAP } from '@/core/settings/types';
 import { hostOf } from '@/core/util/url';
 import { t } from '@/locales';
 import { pinnedItems, type LinkItem } from '@/core/state/selectors';
@@ -21,9 +22,15 @@ export type { OpenDisposition } from '../features/links/open';
 export { openLink } from '../features/links/open';
 
 export function togglePin(item: Pick<LinkItem, 'url' | 'title'>): boolean {
-  const pinned = togglePinFor(item.url, item.title);
-  showToast(pinned ? t('toast.pinned') : t('toast.unpinned'), { tone: pinned ? 'success' : 'default' });
-  return pinned;
+  const result = togglePinFor(item.url, item.title);
+  if (result.full) {
+    showToast(t('toast.pinLimit', { cap: PIN_CAP }), { tone: 'error' });
+    return false;
+  }
+  showToast(result.pinned ? t('toast.pinned') : t('toast.unpinned'), {
+    tone: result.pinned ? 'success' : 'default',
+  });
+  return result.pinned;
 }
 
 export async function copyLink(url: string): Promise<void> {

@@ -26,6 +26,14 @@ export interface BookmarkEntry {
   sUrl: string;
   sHost: string;
   sPath: string;
+  /**
+   * Pinyin initials of the title plus the first letter of every latin word.
+   *
+   * `书签栏` → `sql`, so a Chinese user can type `sql` and reach a folder whose
+   * title they never type in latin. Computed once per index build; the search
+   * loop only reads it (ADR-029).
+   */
+  sInitials: string;
 }
 
 export interface FolderEntry {
@@ -42,6 +50,8 @@ export interface FolderEntry {
   total: number;
   sTitle: string;
   sPath: string;
+  /** Pinyin initials of the title, as on `BookmarkEntry.sInitials`. */
+  sInitials: string;
 }
 
 export interface BookmarkIndexData {
