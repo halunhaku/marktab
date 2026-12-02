@@ -299,3 +299,29 @@
   line so the manifest diff is the version field alone.
 - Still manual: `wrangler deploy` for `cloudflare/marktab-home-worker.js` (it serves 3.1.0 as its
   fallback until then), and the Chrome Web Store submission of `marktab-3.2.0.zip`.
+
+## v3.3.0
+
+- Date: 2026-12-02
+- Trigger: pushed `v3.3.0` tag on `main`
+- Highlights:
+  - Three preset colour families — Paper, Slate and Forest — on an axis independent of
+    light/dark/system, so "follow system" keeps working in every family. They replace the
+    whole ramp, not just the accent. All six combinations pass axe WCAG A/AA across home,
+    palette, pinned, recent, folder, settings and popup.
+  - Pinyin-initial search (`sql` finds `书签栏`) and the committed initials table.
+  - Pins move to `chrome.storage.sync` with a device-local mirror; recents stay local.
+  - The unused `search` permission is removed — the palette builds a URL and navigates.
+  - Faster index build and bounded result sorting; fixes for highlight offsets, a doubled
+    storage subscription, the palette focus ring and two silent data-normalisation flaws.
+  - Chrome Web Store submission now follows a published GitHub Release automatically
+    (ADR-035). It still submits the exact zip attached to that Release.
+- Validation:
+  - `npm run release:check` — typecheck, 377 unit tests, 103 script tests, build, release
+    validation and packaging all passed.
+  - Playwright: 51 tests passed, including 12 axe audits (three families × two themes).
+  - `npm run check:firefox` — Firefox build, validation and packaging passed.
+  - Runtime payload 268.0 KiB (JS 186.5 KiB, CSS 57.2 KiB), within budget.
+- Notes:
+  - Chrome Web Store review is asynchronous; confirm the submission state in the Developer
+    Dashboard before retrying. The GitHub Release is unaffected by a store failure.
