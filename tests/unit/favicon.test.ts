@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { faviconUrl, markFaviconFailed } from '@/core/platform/favicon';
+import { faviconRequestSize, faviconUrl, markFaviconFailed } from '@/core/platform/favicon';
 
 /** `globalThis` in the DOM lib has no `chrome` member; tests install one. */
 type ChromeHost = { chrome?: unknown };
@@ -16,6 +16,30 @@ function installRuntime(base: string): void {
 
 const CHROME_BASE = 'chrome-extension://abcdefghijklmnop/';
 const FIREFOX_BASE = 'moz-extension://11111111-2222-3333-4444-555555555555/';
+
+describe('faviconRequestSize', () => {
+  it('snaps to the buckets Chrome actually caches', () => {
+    // A 24px card at 2x needs 48 device pixels: 48 is not a bucket, so Chrome
+    // would answer with 32; asking for 64 is what keeps the icon crisp.
+    expect(faviconRequestSize(24, 2)).toBe(64);
+    expect(faviconRequestSize(20, 2)).toBe(64);
+    expect(faviconRequestSize(18, 2)).toBe(64);
+    expect(faviconRequestSize(24, 1)).toBe(32);
+    expect(faviconRequestSize(16, 1)).toBe(16);
+    expect(faviconRequestSize(16, 2)).toBe(32);
+  });
+
+  it('caps at the largest bucket on very dense screens', () => {
+    expect(faviconRequestSize(24, 3)).toBe(64);
+    expect(faviconRequestSize(64, 2)).toBe(64);
+  });
+
+  it('falls back to a 2x assumption for an invalid ratio', () => {
+    expect(faviconRequestSize(24)).toBe(64);
+    expect(faviconRequestSize(24, Number.NaN)).toBe(64);
+    expect(faviconRequestSize(24, 0)).toBe(64);
+  });
+});
 
 describe('faviconUrl in Chrome', () => {
   it('resolves through the local _favicon endpoint with the page url and size', () => {

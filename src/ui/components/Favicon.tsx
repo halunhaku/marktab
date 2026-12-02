@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import { fallbackGlyph, faviconUrl, glyphHue, markFaviconFailed } from '@/core/platform/favicon';
+import { fallbackGlyph, faviconRequestSize, faviconUrl, glyphHue, markFaviconFailed } from '@/core/platform/favicon';
 import { cx } from './cx';
 import styles from './Favicon.module.css';
 
@@ -18,7 +18,9 @@ export interface FaviconProps {
  * Site icon tile.
  *
  * Chrome resolves the image from its own `_favicon` cache, so no third party is
- * contacted and no host permission is needed; Firefox asks the bookmark's own
+ * contacted and no host permission is needed. Its cache only holds 16/32/64
+ * buckets, so the request is snapped to the smallest one covering this tile at
+ * the current device pixel ratio; Firefox asks the bookmark's own
  * host for `/favicon.ico` (see `core/platform/favicon`). When resolution fails
  * (or icons are switched off) the tile falls back to the first letter of the
  * title on a hue derived from the host, which keeps rows visually scannable
@@ -26,7 +28,8 @@ export interface FaviconProps {
  */
 export function Favicon({ url, title, size = 20, enabled = true, class: className }: FaviconProps): JSX.Element {
   const [failed, setFailed] = useState(false);
-  const source = enabled ? faviconUrl(url, Math.max(32, size * 2)) : null;
+  const dpr = typeof window === 'undefined' ? 2 : window.devicePixelRatio;
+  const source = enabled ? faviconUrl(url, faviconRequestSize(size, dpr)) : null;
 
   useEffect(() => {
     setFailed(false);

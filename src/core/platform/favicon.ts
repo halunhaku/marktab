@@ -2,6 +2,24 @@ import { isFirefoxRuntime, runtimeUrl } from './chrome';
 
 const FAVICON_SIZE = 32;
 
+/** The only buckets Chrome's local `/_favicon/` resolver actually serves. */
+export const CHROME_FAVICON_SIZES = [16, 32, 64] as const;
+
+/**
+ * Smallest cached bucket that covers `cssSize` at `dpr` device pixels.
+ *
+ * Asking for an in-between size such as 48 silently yields a 32x32 image from
+ * Chrome; a 24px tile on a 2x display then stretches those 32 pixels to 48 and
+ * looks soft. Requesting the next bucket (64) gives the browser a sharper
+ * source to downscale instead. The caller reads `devicePixelRatio` — core
+ * stays UI-free — and this function only does pure arithmetic.
+ */
+export function faviconRequestSize(cssSize: number, dpr = 2): number {
+  const ratio = Number.isFinite(dpr) && dpr > 0 ? dpr : 2;
+  const target = Math.max(1, cssSize) * ratio;
+  return CHROME_FAVICON_SIZES.find((bucket) => bucket >= target) ?? 64;
+}
+
 /**
  * Site icons, per browser.
  *
