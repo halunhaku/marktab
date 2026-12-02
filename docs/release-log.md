@@ -330,3 +330,38 @@
 - Notes:
   - Chrome Web Store review is asynchronous; confirm the submission state in the Developer
     Dashboard before retrying. The GitHub Release is unaffected by a store failure.
+  - The manually submitted 3.3.0 item was approved in the Developer Dashboard on 2026-12-02.
+    That approval did not use the API credentials, which still belong to the retired account.
+
+## v3.3.1
+
+- Date: 2026-12-02
+- Trigger: pushed `v3.3.1` tag on `main`
+- Highlights:
+  - Site icons are sharp on HiDPI screens. Chrome's local `/_favicon/` cache only serves
+    16/32/64 buckets; the old `size * 2` request asked for 48 and silently received 32x32,
+    which was stretched on a 2x display. Requests now snap to the smallest cached bucket
+    covering the tile at the current `devicePixelRatio`, so a 24px card asks for 64.
+  - Store screenshots recaptured from the built extension.
+- Validation (local gate `npm run release:check`):
+  - `npm run typecheck` — passed.
+  - `npm test` — passed: 380 unit tests in 19 files, 103 script tests, no failures.
+  - `npm run build` — passed; the classic-script warning for `theme-boot.js` is deliberate.
+  - `npm run validate` — `Release validation passed.` Runtime payload 268.1 KiB (JS 186.7 KiB,
+    CSS 57.2 KiB) across 19 files.
+  - `npm run package` — `dist/marktab-3.3.1.zip`, 19 files, 108 536 bytes, sha256
+    `dcf8edd0cd0a275a685d2c2b2a8ea52b5c0060cab17e9dd0cbd1b547e0d8e1db`.
+  - Playwright: 51 tests passed, including 12 axe audits across the three palettes and both
+    themes.
+  - `npm run check:firefox` — `dist/marktab-firefox-3.3.1.zip`, 19 files, 108 576 bytes, sha256
+    `76db52e13a07d0a1c526b3ea8e51ef216f6f72d2df58b0927c9080d92751bb8d`; manifest reports
+    `3.3.1`, three permissions and the derived event page.
+- Version: `npm run bump -- 3.3.1` wrote `package.json`, `public/manifest.json`, `README.md`,
+  `CHROME_STORE_SUBMISSION.md` and the landing worker's `FALLBACK_VERSION`. Two hand fixes:
+  the lock file's two root version fields and the manifest's one-line `permissions` array,
+  which the JSON serializer expands; the submission guide's headline, checklist and the
+  README's tag example also needed updating.
+- Store submission: the tag still triggers `Publish to Chrome Web Store` from the published
+  Release. The `CWS_*` secrets point at the retired account, so the final publish call is
+  expected to fail again even though zip upload succeeds. Submit `marktab-3.3.1.zip` manually
+  in the Developer Dashboard, or rotate the secrets before retrying the workflow.

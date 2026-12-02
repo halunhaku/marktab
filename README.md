@@ -13,7 +13,7 @@
   <code>Manifest V3</code>
   · <code>Chrome 114+</code>
   · <code>Preact 11</code>
-  · <code>v3.3.0</code>
+  · <code>v3.3.1</code>
 </p>
 
 ---
@@ -92,7 +92,7 @@ The build emits the whole extension to `dist/extension`. Then:
 4. Select the `dist/extension` folder — not the repository root, which contains TypeScript
    sources that no browser can load.
 
-For store installs, download `marktab-3.3.0.zip` from the GitHub release, unzip it to a
+For store installs, download `marktab-3.3.1.zip` from the GitHub release, unzip it to a
 permanent folder, and load that folder unpacked.
 
 ### Firefox
@@ -149,7 +149,7 @@ are files, not a served app.
 | `npm run release:check` | `typecheck && test && build && validate && package` — the full local gate. |
 | `npm run screenshots` | `node scripts/capture-store-assets.mjs` — recaptures `store-assets/` from the built extension. |
 | `npm run cws:publish -- <zip>` | Uploads the zip to the Chrome Web Store (credentials from env). |
-| `npm run bump -- 3.3.0` | Writes the new version into `package.json`, `public/manifest.json`, `README.md`, `CHROME_STORE_SUBMISSION.md` and `cloudflare/marktab-home-worker.js`. |
+| `npm run bump -- 3.3.1` | Writes the new version into `package.json`, `public/manifest.json`, `README.md`, `CHROME_STORE_SUBMISSION.md` and `cloudflare/marktab-home-worker.js`. |
 
 `npm run build` must run before `npm run validate`, `npm run package` or `npm run test:e2e`:
 all three consume `dist/extension`, and the validator fails fast with
@@ -270,17 +270,17 @@ A pushed `vX.Y.Z` tag is the release boundary; `package.json` and `public/manife
 already carry that version (`scripts/release-version.mjs` fails the run otherwise).
 
 ```bash
-npm run bump -- 3.3.0        # sync every version-bearing file, then write the release-log entry
+npm run bump -- 3.3.1        # sync every version-bearing file, then write the release-log entry
 npm run release:check        # typecheck → tests → build → validate → package
 npm run check:firefox        # build + validate + package the Firefox target
-git add -A && git commit -m "release: v3.3.0"
-git tag v3.3.0 && git push origin HEAD && git push origin v3.3.0
+git add -A && git commit -m "release: v3.3.1"
+git tag v3.3.1 && git push origin HEAD && git push origin v3.3.1
 ```
 
 `.github/workflows/release.yml` then checks out the tag, verifies the version, runs tests, and
-packages **both** targets: `dist/marktab-3.3.0.zip` from `dist/extension` (sorted entries and a
+packages **both** targets: `dist/marktab-3.3.1.zip` from `dist/extension` (sorted entries and a
 fixed timestamp, so the archive is reproducible and a diff is meaningful) and
-`dist/marktab-firefox-3.3.0.zip` from `dist/firefox`. It creates a **draft** GitHub release,
+`dist/marktab-firefox-3.3.1.zip` from `dist/firefox`. It creates a **draft** GitHub release,
 uploads both zips plus a `SHA256SUMS` file, writes the body from the `docs/release-log.md` entry
 for that tag (falling back to GitHub's generated notes), and publishes the draft last — a
 failure at any step leaves it unpublished (ADR-026). **It never contacts a store.**
