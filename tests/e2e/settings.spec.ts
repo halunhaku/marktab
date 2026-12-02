@@ -39,6 +39,33 @@ test.describe('settings', () => {
     await expect(newTab.locator('html')).toHaveAttribute('data-theme', 'dark');
   });
 
+  test('applies a palette immediately, keeps it independent of theme, and remembers it', async ({
+    newTab,
+    worker,
+  }) => {
+    await settleWorkerBoot(worker);
+    await newTab.keyboard.press(`${MOD}+,`);
+    await expect(newTab.locator('html')).toHaveAttribute('data-palette', 'paper');
+
+    await settings(newTab).getByRole('radio', { name: 'Forest' }).click();
+    await expect(newTab.locator('html')).toHaveAttribute('data-palette', 'forest');
+
+    const cached = await newTab.evaluate(() => localStorage.getItem('marktab.appearance.v3'));
+    expect(cached).toContain('"palette":"forest"');
+    await expect
+      .poll(async () => (await readStored<{ palette: string }>(worker, 'sync', SETTINGS_KEY))?.palette)
+      .toBe('forest');
+
+    // The two axes are independent: changing light/dark must not reset the family.
+    await settings(newTab).getByRole('radio', { name: 'Dark' }).click();
+    await expect(newTab.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(newTab.locator('html')).toHaveAttribute('data-palette', 'forest');
+
+    await newTab.reload({ waitUntil: 'domcontentloaded' });
+    await expect(newTab.locator('html')).toHaveAttribute('data-palette', 'forest');
+    await expect(newTab.locator('html')).toHaveAttribute('data-theme', 'dark');
+  });
+
   test('switches density, motion and language', async ({ newTab, worker }) => {
     await settleWorkerBoot(worker);
     await newTab.keyboard.press(`${MOD}+,`);

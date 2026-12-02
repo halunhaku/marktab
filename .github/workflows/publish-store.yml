@@ -2,9 +2,10 @@ name: Publish to Chrome Web Store
 
 ## Store submission is deliberately not part of `release.yml`: a pushed tag builds,
 ## packages and publishes the GitHub Release, and nothing else. This workflow is the
-## only path that talks to the Chrome Web Store, it runs by hand, and it submits the
-## Chrome package already attached to a published Release — never a fresh build, so
-## the store receives the byte-identical asset users download.
+## only path that talks to the Chrome Web Store. It runs automatically once that
+## Release is published (ADR-035), and stays available by hand for a retry. Either
+## way it submits the Chrome package already attached to the published Release —
+## never a fresh build, so the store receives the byte-identical asset users download.
 
 on:
   workflow_dispatch:
@@ -13,6 +14,9 @@ on:
         description: Existing vX.Y.Z release tag whose marktab-<version>.zip is attached
         required: true
         type: string
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
 
 permissions:
   contents: read
@@ -24,13 +28,19 @@ concurrency:
 
 jobs:
   store:
+    # A manually retried Release runs on the default branch instead of a tag;
+    # that is a GitHub-side repair, not a store submission.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Resolve release tag
         id: release
         env:
-          REQUESTED_TAG: ${{ inputs.tag }}
+          REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.workflow_run.head_branch }}
         run: |
           if [[ ! "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Release tag must match vX.Y.Z." >&2
@@ -39,8 +49,12 @@ jobs:
           echo "tag=$REQUESTED_TAG" >> "$GITHUB_OUTPUT"
           echo "version=${REQUESTED_TAG#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Check out the submitting branch
+      # `workflow_run` checks out the default branch by default; the scripts and
+      # manifest must be the ones from the tag being submitted.
+      - name: Check out the submitting tag
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

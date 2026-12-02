@@ -6,11 +6,13 @@
  * title. Single source of truth for colour, type, space, radius, motion and
  * layout; every component reads these variables and none invents its own values.
  *
- * Themes are resolved in four layers:
- *   1. `:root`                 — light defaults, also used before hydration;
- *   2. `[data-theme='dark']`   — resolved dark palette;
- *   3. `[data-density]`        — spacing/geometry only, never type size;
- *   4. `[data-motion]`         — durations.
+ * Themes are resolved in five layers:
+ *   1. `:root`                 — paper light, also used before hydration;
+ *   2. `[data-theme='dark']`   — paper dark;
+ *   3. `[data-palette]`        — a complete colour family, in both light and
+ *                                dark; the two axes are independent (ADR-034);
+ *   4. `[data-density]`        — spacing/geometry only, never type size;
+ *   5. `[data-motion]`         — durations.
  * `public/theme-boot.js` writes the cached attributes before first paint so an
  * explicit dark choice never flashes light paper.
  */
@@ -233,6 +235,154 @@
 
   --rail-blur: 0;
   --scrim-blur: 0;
+}
+
+/* ---- colour families (ADR-034) -----------------------------------------
+ * Each preset replaces the whole colour ramp, not just the accent: neutrals,
+ * status tones, focus and the overlay scrim are re-chosen together so a family
+ * reads as one surface. `paper` is the default above, so it has no block here.
+ *
+ * A family block overrides the paper dark values by source order; the paired
+ * `[data-palette][data-theme='dark']` block has higher specificity and wins
+ * when both attributes are present. Unknown values match nothing and fall back
+ * to paper, which is also what an old paint cache without `palette` gets.
+ *
+ * All six combinations were checked with the same WCAG audit as paper: text
+ * tiers >= 4.5:1 on every surface and on `--accent-soft`, accent as text >=
+ * 4.5:1, `--on-accent` on its fill >= 4.5:1, and control outlines >= 3:1.
+ */
+[data-palette='slate'] {
+  --canvas: #f4f6f8;
+  --canvas-deep: #e8ebef;
+  --surface-1: #fbfcfd;
+  --surface-2: #ffffff;
+  --surface-3: #e8ebef;
+  --surface-hover: #e9edf1;
+  --surface-active: #dde3e9;
+  --overlay-scrim: rgb(24 32 40 / 28%);
+
+  --text-1: #1c2530;
+  --text-2: #43505e;
+  --text-3: #5a6774;
+
+  --border-1: #ced6de;
+  --border-2: #6d7b89;
+
+  --accent: #2f5785;
+  --accent-hover: #244468;
+  --accent-soft: #e4ecf5;
+  --on-accent: #ffffff;
+
+  --success: #1f6047;
+  --success-soft: #e6f1ec;
+  --warning: #785414;
+  --warning-soft: #f7eeda;
+  --error: #a02d3d;
+  --error-soft: #f9e7ea;
+  --focus: #2f5785;
+
+  --shadow-3: 0 8px 24px -16px rgb(28 40 56 / 20%);
+}
+
+[data-palette='slate'][data-theme='dark'] {
+  --canvas: #14181d;
+  --canvas-deep: #0e1115;
+  --surface-1: #1c2127;
+  --surface-2: #242a31;
+  --surface-3: #2e353d;
+  --surface-hover: #343c45;
+  --surface-active: #3d4650;
+  --overlay-scrim: rgb(4 6 9 / 64%);
+
+  --text-1: #eef2f6;
+  --text-2: #c4ced8;
+  --text-3: #aab6c2;
+
+  --border-1: #48525d;
+  --border-2: #93a0ad;
+
+  --accent: #9dbfe8;
+  --accent-hover: #bdd5f1;
+  --accent-soft: #263648;
+  --on-accent: #101a26;
+
+  --success: #95d6b5;
+  --success-soft: #1d3529;
+  --warning: #e6c68e;
+  --warning-soft: #352e1e;
+  --error: #f4aeb7;
+  --error-soft: #3d252b;
+  --focus: #bdd5f1;
+
+  --shadow-3: 0 8px 24px -16px rgb(2 5 9 / 45%);
+}
+
+[data-palette='forest'] {
+  --canvas: #f2f4ec;
+  --canvas-deep: #e5e9dc;
+  --surface-1: #fafbf6;
+  --surface-2: #ffffff;
+  --surface-3: #e5e9dc;
+  --surface-hover: #e8ecdf;
+  --surface-active: #dce2d2;
+  --overlay-scrim: rgb(22 30 22 / 28%);
+
+  --text-1: #1e271d;
+  --text-2: #44503f;
+  --text-3: #5b6754;
+
+  --border-1: #d0d8c7;
+  --border-2: #6f7d66;
+
+  /* Olive accent, deliberately not the same green as `--success`: a status
+     tone has to stay distinguishable from the brand tone (ADR-034). */
+  --accent: #4f6334;
+  --accent-hover: #3d4e27;
+  --accent-soft: #e9eee0;
+  --on-accent: #fffdf7;
+
+  --success: #1f6b52;
+  --success-soft: #e5f1ec;
+  --warning: #795017;
+  --warning-soft: #f6ecd9;
+  --error: #a32636;
+  --error-soft: #f9e5e8;
+  --focus: #4f6334;
+
+  --shadow-3: 0 8px 24px -16px rgb(30 45 28 / 20%);
+}
+
+[data-palette='forest'][data-theme='dark'] {
+  --canvas: #141a15;
+  --canvas-deep: #0e120f;
+  --surface-1: #1d231e;
+  --surface-2: #252c26;
+  --surface-3: #2f3730;
+  --surface-hover: #353e37;
+  --surface-active: #3e4840;
+  --overlay-scrim: rgb(4 8 5 / 64%);
+
+  --text-1: #edf2e9;
+  --text-2: #c6d0c1;
+  --text-3: #acb7a5;
+
+  --border-1: #4a5548;
+  --border-2: #96a492;
+
+  --accent: #b8ce97;
+  --accent-hover: #d0e2b5;
+  --accent-soft: #333d27;
+  --on-accent: #1c2412;
+
+  --success: #8ed6bd;
+  --success-soft: #1d352d;
+  --warning: #e6c68e;
+  --warning-soft: #352e1e;
+  --error: #f4aeb7;
+  --error-soft: #3d252b;
+  --focus: #d0e2b5;
+
+  --shadow-3: 0 8px 24px -16px rgb(3 8 4 / 45%);
 }
 
 /* Density is geometry only. It never shrinks type: a smaller row is a denser

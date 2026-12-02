@@ -1,6 +1,14 @@
-import type { FolderSortMode, FolderView, LanguageSetting, MotionSetting, Settings } from './types';
+import type {
+  FolderSortMode,
+  FolderView,
+  LanguageSetting,
+  MotionSetting,
+  Palette,
+  Settings,
+} from './types';
 import {
   HIDDEN_FOLDER_CAP,
+  PALETTES,
   PINNED_LIMIT_MAX,
   PINNED_LIMIT_MIN,
   RECENT_COUNT_MAX,
@@ -64,6 +72,7 @@ export function normalizeSettings(raw: unknown): Settings {
   const settings: Settings = {
     schema: SETTINGS_SCHEMA,
     theme: pickEnum<Settings['theme']>(raw.theme, ['light', 'dark', 'system'], base.theme),
+    palette: pickEnum<Palette>(raw.palette, PALETTES, base.palette),
     language: pickEnum<LanguageSetting>(raw.language, ['auto', 'en', 'zh'], base.language),
     density: pickEnum<Settings['density']>(raw.density, ['comfortable', 'compact'], base.density),
     motion: pickEnum<MotionSetting>(raw.motion, ['system', 'reduced', 'full'], base.motion),

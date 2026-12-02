@@ -4,13 +4,16 @@ MarkTab 3's visual language, quoted from the code that implements it. **Every va
 from `src/ui/styles/tokens.css`** plus the global element defaults in `src/ui/styles/base.css`;
 if this document and those files disagree, the CSS wins and this document is a bug.
 
-The token set is called **"Paper"**: a warm neutral ramp, ink text, one ochre accent family that
-is never configurable (ADR-022), hairlines instead of elevation, **no blur anywhere**
+The token set is called **"Paper"**: a warm neutral ramp, ink text, one ochre accent family,
+hairlines instead of elevation, **no blur anywhere**
 (ADR-024), and a local serif reserved for the greeting and a page's own title (ADR-023).
+Three preset families — `paper` (default), `slate`, `forest` — replace the whole ramp; there is
+no arbitrary colour picker (ADR-034).
 
 | Earlier rule | Paper replacement |
 | --- | --- |
 | Cool neutral ramp with a blue accent (ADR-004) | Warm paper ramp, one ochre accent — **ADR-022** |
+| One family, no colour choice (ADR-022) | Three fixed, pre-verified families — **ADR-034** |
 | Serif banned entirely, sans headings (ADR-005) | Sans headings, serif only through `.serif-heading` — **ADR-023** |
 | Two blurred surfaces (rail, scrim) (ADR-006) | Zero `backdrop-filter`; opacity-only motion — **ADR-024** |
 
@@ -69,11 +72,14 @@ Aliases keep one meaning per job, and all of them point at the values above:
 | `--accent-softer` | `var(--surface-hover)` | A neutral wash, not an accent tint. |
 | `--focus` | `#8a3f25` / `#fac8ae` | The focus ring colour. |
 
-There is no second accent, no accent-colour preference and no decorative accent fill. The
+Each family has exactly one accent; there is no arbitrary colour preference and no decorative
+accent fill. The
 accent marks state (active nav row, active palette row, pinned edge), focus, and the one
 primary action on a surface. Contrast, measured against the worst surface each can land on:
-accent-as-text 5.60:1 light / 6.46:1 dark; `--on-accent` on accent 7.33:1 / 8.96:1. Status
-colours stay distinguishable from ochre in both themes.
+accent-as-text 5.60:1 light / 6.46:1 dark; `--on-accent` on accent 7.33:1 / 8.96:1. The `slate`
+and `forest` families are held to the same thresholds across both themes; `forest` uses an olive
+accent so it stays distinguishable from `--success`. Status colours stay distinguishable from
+the accent in every family.
 
 ### 1.3 Status
 
@@ -282,7 +288,7 @@ reads tokens only.
 | `Button` | `Button`, `IconButton` | `variant`: `primary`, `secondary`, `ghost`, `danger`, `link`; `size`: `sm`, `md`, `lg`; optional `icon`. `primary` is the accent fill, `secondary` an outline, `ghost` a wash. `busy` swaps the leading icon for a static dimmed glyph and sets `aria-busy` (no spinner ever turns). `IconButton` **requires** a `label`, used as the accessible name and the tooltip. |
 | `TextField` | `TextField`, `SelectField` | Persistent label plus an optional hint/error line; identified by its `--border-2` outline. |
 | `Switch` | `Switch` | Labelled toggle; the whole row is the hit target; settles instantly. |
-| `Segmented` | `Segmented` | Mutually exclusive options: theme, density and motion in Settings, folder view and sort. Selected segment is `--accent-soft`. |
+| `Segmented` | `Segmented` | Mutually exclusive options: theme, palette, density and motion in Settings, folder view and sort. Selected segment is `--accent-soft`. |
 | `Menu` | `Menu`, `MenuHost` | One menu at a time, positioned from an anchor rect; fades in on open. |
 | `Dialog` | `Dialog` | Owns initial focus, the Tab ring, Escape, scroll lock and focus restoration. Fades in on open; closes with an 80 ms copy. |
 | `Toast` | `ToastHost` | Polite, dismissible, never focuses itself. Undo actions ride here. |
@@ -323,7 +329,7 @@ At every width the content column scrolls, not the page: `body { overflow: hidde
 
 - Read tokens for colour, type, space, radius, duration and easing; add a token before adding a
   one-off value.
-- Keep one accent family, one icon set (`Icon`) and one focus construction.
+- Keep one accent per family, one icon set (`Icon`) and one focus construction.
 - Express depth with `--border-1` hairlines and `--border-2` control outlines; express state
   with `--surface-hover` / `--surface-active` / `--accent-soft`.
 - Reserve final geometry for loading content (`Skeleton`, `--row-h`, `--grid-min`, `--card-h`)
@@ -338,7 +344,7 @@ At every width the content column scrolls, not the page: `body { overflow: hidde
 - Don't add `backdrop-filter`, a gradient behind text, or a card shadow.
 - Don't reintroduce serif headings, a serif body, or a second display face — the serif is two
   elements, applied by class.
-- Don't ship a theme-colour / accent picker.
+- Don't ship an arbitrary colour picker; a new preset needs an ADR and a full contrast audit.
 - Don't animate a response to input: hover, press, focus, typing, filtering, the clock, theme
   changes and the switch are instant.
 - Don't use `transition: all`, and don't animate `height`, `width`, `filter`,

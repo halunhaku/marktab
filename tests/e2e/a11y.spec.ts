@@ -24,13 +24,19 @@ interface AxeViolation {
   nodes: { target: string[]; failureSummary?: string }[];
 }
 
-async function useTheme(worker: Worker, theme: 'light' | 'dark'): Promise<void> {
+async function useTheme(
+  worker: Worker,
+  theme: 'light' | 'dark',
+  palette: 'paper' | 'slate' | 'forest',
+): Promise<void> {
   await worker.evaluate(
     async ({ key, value }) => {
       const current = (await chrome.storage.sync.get(key))[key] ?? {};
-      await chrome.storage.sync.set({ [key]: { ...current, schema: 3, language: 'en', theme: value } });
+      await chrome.storage.sync.set({
+        [key]: { ...current, schema: 3, language: 'en', theme: value.theme, palette: value.palette },
+      });
     },
-    { key: SETTINGS_KEY, value: theme },
+    { key: SETTINGS_KEY, value: { theme, palette } },
   );
 }
 
@@ -39,12 +45,14 @@ async function openAuditedPage(
   extensionId: string,
   path: string,
   theme: 'light' | 'dark',
+  palette: 'paper' | 'slate' | 'forest',
 ): Promise<Page> {
   const page = await context.newPage();
   await page.addInitScript({ content: AXE_SOURCE });
   await page.goto(`chrome-extension://${extensionId}/${path}`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#marktab-root main, #marktab-popup-root > *')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await expect(page.locator('html')).toHaveAttribute('data-palette', palette);
   await page.waitForTimeout(400);
   return page;
 }
@@ -87,8 +95,14 @@ async function seedAuditLibrary(worker: Worker): Promise<void> {
 }
 
 test.describe('accessibility', () => {
-  for (const theme of ['light', 'dark'] as const) {
-    test(`home, folder, palette, pinned, recent and settings are WCAG A/AA clean (${theme})`, async ({
+  // Every colour family in both light/dark. The audit is intentionally broad:
+  // a token change in one preset must not silently break another's contrast.
+  const combinations = (['paper', 'slate', 'forest'] as const).flatMap((palette) =>
+    (['light', 'dark'] as const).map((theme) => ({ palette, theme } as const)),
+  );
+
+  for (const { palette, theme } of combinations) {
+    test(`home, folder, palette, pinned, recent and settings are WCAG A/AA clean (${palette}/${theme})`, async ({
       context,
       extensionId,
       worker,
@@ -96,9 +110,9 @@ test.describe('accessibility', () => {
       test.setTimeout(120_000);
       await settleWorkerBoot(worker);
       await seedAuditLibrary(worker);
-      await useTheme(worker, theme);
+      await useTheme(worker, theme, palette);
 
-      const page = await openAuditedPage(context, extensionId, 'newtab.html', theme);
+      const page = await openAuditedPage(context, extensionId, 'newtab.html', theme, palette);
 
       const surfaces: [string, () => Promise<void>][] = [
         ['home', async () => undefined],
@@ -154,13 +168,15 @@ test.describe('accessibility', () => {
       await page.close();
       expect(report.join('\n'), 'axe violations').toBe('');
     });
-  }
 
-  for (const theme of ['light', 'dark'] as const) {
-    test(`the popup is WCAG A/AA clean (${theme})`, async ({ context, extensionId, worker }) => {
+    test(`the popup is WCAG A/AA clean (${palette}/${theme})`, async ({
+      context,
+      extensionId,
+      worker,
+    }) => {
       await settleWorkerBoot(worker);
-      await useTheme(worker, theme);
-      const page = await openAuditedPage(context, extensionId, 'popup.html', theme);
+      await useTheme(worker, theme, palette);
+      const page = await openAuditedPage(context, extensionId, 'popup.html', theme, palette);
       const violations = await audit(page);
       await page.close();
       expect(violations.join('\n'), 'axe violations').toBe('');

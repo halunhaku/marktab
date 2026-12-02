@@ -80,15 +80,21 @@ test('a failed release keeps the draft unpublished and can be retried with the s
   assert.match(workflow, /Unable to publish the GitHub Release after 3 attempts\./);
 });
 
-test('store submission is a separate manual workflow that submits the released asset', async () => {
+test('store submission follows a published release and still accepts a manual retry', async () => {
   const store = await readStoreWorkflow();
   assert.match(store, /^name: Publish to Chrome Web Store$/m);
   assert.match(store, /^on:\n  workflow_dispatch:/m);
+  assert.match(store, /^  workflow_run:\n    workflows: \["Release"\]\n    types: \[completed\]$/m);
   assert.doesNotMatch(store, /^\s+push:/m);
+  // A tag event only; a manual Release retry runs on the default branch.
+  assert.match(store, /github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(store, /startsWith\(github\.event\.workflow_run\.head_branch, 'v'\)/);
   assert.doesNotMatch(store, /pull_request/);
   assert.match(store, /^permissions:\n  contents: read$/m);
   assert.match(store, /^concurrency:\n  group: chrome-web-store\n  queue: max\n  cancel-in-progress: false$/m);
-  assert.match(store, /REQUESTED_TAG: \$\{\{ inputs\.tag \}\}/);
+  assert.match(store, /REQUESTED_TAG: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.tag \|\| github\.event\.workflow_run\.head_branch \}\}/);
+  // workflow_run lands on the default branch unless the tag is checked out.
+  assert.match(store, /ref: refs\/tags\/\$\{\{ steps\.release\.outputs\.tag \}\}/);
   assert.match(store, /\^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$/);
 
   // It verifies the tree, refuses an unpublished release, and downloads that release's zip.

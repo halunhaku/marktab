@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   HIDDEN_FOLDER_CAP,
+  PALETTES,
   PINNED_LIMIT_MAX,
   PINNED_LIMIT_MIN,
   RECENT_COUNT_MAX,
@@ -109,6 +110,7 @@ describe('normalizeSettings', () => {
   it('falls back per field when a value has the wrong type or an unknown enum member', () => {
     const normalized = normalizeSettings({
       theme: 'neon',
+      palette: 'neon',
       language: 'fr',
       density: 'huge',
       motion: 'slow',
@@ -119,6 +121,7 @@ describe('normalizeSettings', () => {
     });
 
     expect(normalized.theme).toBe(DEFAULT_SETTINGS.theme);
+    expect(normalized.palette).toBe(DEFAULT_SETTINGS.palette);
     expect(normalized.language).toBe(DEFAULT_SETTINGS.language);
     expect(normalized.density).toBe(DEFAULT_SETTINGS.density);
     expect(normalized.motion).toBe(DEFAULT_SETTINGS.motion);
@@ -281,5 +284,23 @@ describe('settingsEqual', () => {
     expect(
       settingsEqual(normalizeSettings({ theme: 'dark' }), normalizeSettings({ theme: 'dark', junk: 1 })),
     ).toBe(true);
+  });
+});
+
+describe('palette selection', () => {
+  it('accepts every declared preset and nothing else', () => {
+    for (const palette of PALETTES) {
+      expect(normalizeSettings({ palette }).palette).toBe(palette);
+    }
+    for (const bad of ['neon', 'Paper', 1, null, { value: 'slate' }]) {
+      expect(normalizeSettings({ palette: bad }).palette).toBe(DEFAULT_SETTINGS.palette);
+    }
+  });
+
+  it('survives a stored payload written before palettes existed', () => {
+    // No schema bump: the field is additive and a missing value means paper,
+    // same as the paint cache and the boot script.
+    const legacy = { schema: 3, theme: 'dark', language: 'en' };
+    expect(normalizeSettings(legacy).palette).toBe('paper');
   });
 });

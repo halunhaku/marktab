@@ -19,6 +19,7 @@ export const settingsNotice = signal<string | null>(null);
 
 export interface SettingsPatch {
   theme?: Settings['theme'];
+  palette?: Settings['palette'];
   language?: Settings['language'];
   density?: Settings['density'];
   motion?: Settings['motion'];

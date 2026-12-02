@@ -207,12 +207,14 @@ status and publish request.
 **Two workflows, two decisions.** `.github/workflows/release.yml` runs on a pushed `vX.Y.Z` tag
 (or a manual retry of an existing tag) and builds, validates, packages and publishes the GitHub
 Release — Chrome package, Firefox package and `SHA256SUMS` — and never contacts a store.
-`.github/workflows/publish-store.yml` is the only path to the Chrome Web Store; it is dispatched
-by hand for a tag whose Release is already published, downloads the `marktab-<version>.zip`
-attached to that Release, and submits it for public review with `DEFAULT_PUBLISH`. It does not
-rebuild anything, so the store receives the byte-identical asset users download from the Release.
-Consequence of the split: a tag publishes a GitHub Release whether or not the store is ready,
-and the store can be fed a version that already shipped to users.
+`.github/workflows/publish-store.yml` is the only path to the Chrome Web Store. It runs when that
+Release finishes publishing, and can also be dispatched by hand to retry a version; either way
+it downloads the `marktab-<version>.zip` attached to the published Release and submits it for
+public review with `DEFAULT_PUBLISH`. It does not rebuild anything, so the store receives the
+byte-identical asset users download from the Release. The two workflows stay separate so the
+Release never carries store credentials and the store never receives a freshly built zip
+(ADR-035). Chrome review is still asynchronous: a push starts the submission, it does not
+approve it.
 
 ### One-time prerequisites
 
@@ -270,9 +272,10 @@ issues, pull requests, logs or chat.
   existing `vX.Y.Z` tag. The workflow checks out that exact tag, rebuilds both deterministic
   ZIPs, reuses the draft release and replaces the same-named assets. A failure leaves the draft
   unpublished, so nothing half-built is ever visible on the Releases page.
-- **Submit the store after the fact:** **Actions → Publish to Chrome Web Store → Run workflow**,
-  enter a tag whose Release is already published. It refuses a draft (the store must receive the
-  asset users can download), verifies the tag against the checked-out `package.json` +
+- **Retry a store submission:** **Actions → Publish to Chrome Web Store → Run workflow**, enter
+  a tag whose Release is already published. A tag push already starts this workflow; use the
+  manual path only after a store failure. It refuses a draft (the store must receive the asset
+  users can download), verifies the tag against the checked-out `package.json` +
   `public/manifest.json` (`scripts/release-version.mjs`), downloads `marktab-<version>.zip` and
   submits it. Run it once per version.
 - **The store step failed or is ambiguous:** confirm the submission state in the Chrome Web Store

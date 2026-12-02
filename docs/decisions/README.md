@@ -728,7 +728,8 @@ each cleared by the next success) keep it that way.
 
 ## ADR-022 — A single ochre accent family, no user-configurable colour
 
-**Status:** accepted (2026-10) — supersedes the colour half of ADR-004
+**Status:** superseded in part by [ADR-034](#adr-034--three-preset-colour-families-on-an-independent-axis)
+(2026-12) — supersedes the colour half of ADR-004
 
 **Context.** The v3 surface was built on a mid-tone blue (`#5b6cff` / `#7aa2ff`) over a
 cool grey ramp. The redesign brief asked for a paper surface: warm neutrals, ink text and
@@ -888,7 +889,8 @@ gate would reject.
 
 ## ADR-026 — A tag publishes a GitHub Release, store submission is a separate manual workflow
 
-**Status:** accepted (2026-10-25) — supersedes the store coupling in ADR-011
+**Status:** superseded in part by [ADR-035](#adr-035--a-published-tag-release-also-submits-to-the-chrome-web-store)
+(2026-12) — supersedes the store coupling in ADR-011
 
 **Context.** ADR-011 welded two independent decisions into one pipeline: a pushed `vX.Y.Z` tag
 built the extension, created a draft GitHub Release and *submitted the same zip to the Chrome Web
@@ -1107,6 +1109,33 @@ query — so the two paths cannot drift apart. `limit: 0` returns nothing instea
 
 ---
 
+## ADR-031 — Normalisation happens once per value
+
+**Status:** accepted (2026-11) — enforces rule 1 of ADR-018
+
+**Context.** `buildIndex` called `hostOf(url)` twice per bookmark (`host` and `sHost`) and
+`toLowerCase()` on the same folder path once per **child** of that folder. `hostOf` is a
+`new URL()` parse, so a 20 000-bookmark library paid 40 000 parses and one identical path
+allocation per sibling — while ADR-018's own rule says every string the matcher needs is
+lower-cased exactly once.
+
+**Decision.** A bookmark derives `host`/`sHost`, `title`/`sTitle` and `initials` from single
+locals, and a `Frame` carries `parentPathLower` so children inherit one lower-cased path.
+Deriving both fields from one value took a 20 000-entry build from 22.8 ms to 14.8 ms (~35%)
+with byte-identical output.
+
+**Alternatives.**
+- *Memoise `hostOf` in a module-level `Map`* — a cache with no eviction on the boot path, to
+  save a call that a local variable removes outright.
+- *Lower-case the path in each child frame* — that is the behaviour being removed: the value
+  is identical for every sibling, so it is computed where it changes.
+
+**Consequences.** `tests/unit/bookmarks-index.test.ts` asserts `sHost === host`, the
+`sInitials` a CJK title produces, and that a folder keeps its own path while its children get
+the joined one — so the shared-local refactor cannot silently change a field.
+
+---
+
 ## ADR-032 — One owner for the cross-tab subscriptions, and a modal that holds focus
 
 **Status:** accepted (2026-11)
@@ -1168,3 +1197,81 @@ index's pre-lowered fields, so the row is found; only the emphasis is dropped.
 original text, and a title whose match sits after such a character. The `null` branch is the
 honest failure mode: a title the folding cannot align is still searchable, just not
 emphasised.
+
+---
+
+## ADR-034 — Three preset colour families on an independent axis
+
+**Status:** accepted (2026-12) — supersedes the "no user-configurable colour" half of ADR-022
+
+**Context.** ADR-004 and ADR-022 rejected an accent-colour picker: an arbitrary hue chosen by
+the user multiplies every visual state by N values and was the main source of unreadable
+combinations in v2. That reasoning still rules out a colour wheel. It does not distinguish
+"the user can pick any hue" from "the product ships three fixed, pre-verified ramps", and a
+warm paper surface alone is unsuitable for people who want a cooler or sharper workspace.
+Swapping only the accent is not enough either: ADR-022's own alternatives section calls a
+cool accent on warm paper the most common editorial mistake.
+
+**Decision.** Add `Palette = 'paper' | 'slate' | 'forest'` as an axis independent of
+`ThemeMode = 'light' | 'dark' | 'system'`. A palette replaces the **whole** colour ramp —
+neutrals, text tiers, borders, accent, status tones, focus and overlay scrim — so each family
+reads as one surface. `paper` keeps the ADR-022 values and stays the default. The axis is
+mirrored onto `<html data-palette>` by both `applyAppearance` and the pre-paint
+`theme-boot.js`; they share the `PALETTES` whitelist and fall back to `paper` for a missing or
+hand-edited value. The setting is additive, so `SETTINGS_SCHEMA` stays at 3.
+
+**Alternatives.**
+- *Expose a colour wheel* — ADR-022's objection is unchanged: arbitrary hues cannot be
+  contrast-verified, and N hues multiply every state.
+- *Swap only the accent* — the exact "cool accent pasted on warm paper" failure ADR-022
+  rejected; status tones would also collide with the new accent.
+- *Add the families to `ThemeMode`* — `theme: 'system'` resolves against the OS scheme,
+  which only yields light/dark. Folding palettes into that enum makes "follow system"
+  undefined for two of the values.
+- *Bump the settings schema* — the field is additive and every read path has a default;
+  a migration would rewrite synced payloads for no benefit.
+
+**Consequences.** Six combinations (3 palettes × 2 resolved themes). Each is audited by
+`tests/e2e/a11y.spec.ts` with axe across home, palette, pinned, recent, folder, settings and
+popup. All six also pass the same WCAG audit paper was designed to: text tiers ≥ 4.5:1 on
+every surface and on `--accent-soft`, accent as text ≥ 4.5:1, `--on-accent` on its fill
+≥ 4.5:1, and control outlines ≥ 3:1. `forest` uses an olive accent so `--success` stays
+distinguishable. No permission, network request or runtime dependency is added; the cost is
+CSS bytes and one more attribute write per appearance change.
+
+---
+
+## ADR-035 — A published tag Release also submits to the Chrome Web Store
+
+**Status:** accepted (2026-12) — supersedes the manual-only half of ADR-026
+
+**Context.** ADR-026 split a welded pipeline so a tag meant "publish a GitHub Release" and
+nothing else, with store submission dispatched by hand. That was the right shape in v3.2.0,
+when Firefox support shipped without a store submission. In practice the prompt decides
+nothing: every tag is already verified, built, packaged and published by `release.yml`, and
+the operator only re-enters the same tag so the store workflow can download the zip the
+Release already carries.
+
+**Decision.** `publish-store.yml` stays the only store path and still submits the zip attached
+to the published Release, but it also triggers on `workflow_run` of a successful `Release`.
+The job runs only for a manual dispatch or a successful release whose `head_branch` looks like
+a tag — a manual Release retry runs on the default branch and is skipped. The tag is resolved
+from `head_branch` and **checked out by ref**, because `workflow_run` otherwise supplies the
+default branch and would pair a newer script with an older tag. Validation against
+`package.json` and `public/manifest.json` is unchanged. `workflow_dispatch` remains for a
+retry and the `chrome-web-store` concurrency group still serialises submissions.
+
+**Alternatives.**
+- *Call `npm run cws:publish` from `release.yml`* — ADR-026's reason stands: that workflow
+  would hold store credentials and could submit a freshly built zip that differs from the
+  Release asset.
+- *Trigger on the tag push directly* — the Release may still be a draft; the store workflow
+  would have to poll for it and would race the publisher.
+- *Keep the manual prompt* — it decides nothing the tag has not already decided, and it is
+  the one step that is easy to forget.
+
+**Consequences.** A pushed `vX.Y.Z` tag now means: GitHub Release, then a Chrome Web Store
+submission of that exact zip. Chrome review stays asynchronous and unverifiable from CI; the
+failure summary says so and the Developer Dashboard remains the source of truth. `release.yml`
+still holds no `CWS_*` secret and calls no store script, so ADR-026's separation of credentials
+and artefacts is unchanged.

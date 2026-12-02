@@ -3,7 +3,7 @@ import { Segmented, type SegmentedOption } from '@/ui/components/Segmented';
 import { SelectField } from '@/ui/components/TextField';
 import { updateSettings } from '@/core/settings/store';
 import { settings } from '@/core/state/signals';
-import type { Density, LanguageSetting, MotionSetting, ThemeMode } from '@/core/settings/types';
+import { PALETTES, type Density, type LanguageSetting, type MotionSetting, type Palette, type ThemeMode } from '@/core/settings/types';
 import { LOCALE_LABELS, t, type LocaleId } from '@/locales';
 import { SettingsRow } from './SettingsRow';
 import { SettingsSection } from './SettingsSection';
@@ -19,6 +19,13 @@ function themeOptions(): readonly SegmentedOption<ThemeMode>[] {
     { value: 'dark', label: t('settings.theme.dark'), icon: 'moon' },
     { value: 'system', label: t('settings.theme.system'), icon: 'monitor' },
   ];
+}
+
+function paletteOptions(): readonly SegmentedOption<Palette>[] {
+  return PALETTES.map((value) => ({
+    value,
+    label: t(`settings.palette.${value}`),
+  }));
 }
 
 function densityOptions(): readonly SegmentedOption<Density>[] {
@@ -62,6 +69,14 @@ export function AppearanceSection(): JSX.Element {
           value={current.theme}
           options={themeOptions()}
           onChange={(theme) => updateSettings({ theme })}
+        />
+      </SettingsRow>
+      <SettingsRow label={t('settings.palette')}>
+        <Segmented
+          label={t('settings.palette')}
+          value={current.palette}
+          options={paletteOptions()}
+          onChange={(palette) => updateSettings({ palette })}
         />
       </SettingsRow>
       <SettingsRow label={t('settings.density')}>

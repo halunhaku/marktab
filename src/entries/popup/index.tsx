@@ -41,6 +41,7 @@ if (root) {
     applyAppearance(resolveAppearance(current, prefersDark(), prefersReducedMotion()));
     writeAppearanceCache({
       theme: current.theme,
+      palette: current.palette,
       density: current.density,
       motion: current.motion,
     });

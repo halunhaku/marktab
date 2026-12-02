@@ -1,12 +1,14 @@
 import { getChrome } from './platform/chrome';
 import { canOpenUrl } from './util/url';
-import type { Settings } from './settings/types';
+import { PALETTES, type Palette, type Settings } from './settings/types';
 
 export type ResolvedTheme = 'light' | 'dark';
 export type ResolvedMotion = 'full' | 'reduced';
 
 export interface Appearance {
   theme: ResolvedTheme;
+  /** Preset colour family; independent of the light/dark axis (ADR-034). */
+  palette: Palette;
   density: Settings['density'];
   motion: ResolvedMotion;
   locale: Settings['language'];
@@ -17,6 +19,7 @@ export const APPEARANCE_CACHE_KEY = 'marktab.appearance.v3';
 
 export interface CachedAppearance {
   theme: Settings['theme'];
+  palette: Palette;
   density: Settings['density'];
   motion: Settings['motion'];
 }
@@ -32,7 +35,7 @@ export function prefersReducedMotion(): boolean {
 }
 
 export function resolveAppearance(
-  settings: Pick<Settings, 'theme' | 'density' | 'motion' | 'language'>,
+  settings: Pick<Settings, 'theme' | 'palette' | 'density' | 'motion' | 'language'>,
   systemDark: boolean,
   systemReducedMotion: boolean,
 ): Appearance {
@@ -46,7 +49,13 @@ export function resolveAppearance(
       : settings.motion === 'reduced'
         ? 'reduced'
         : 'full';
-  return { theme, density: settings.density, motion, locale: settings.language };
+  return {
+    theme,
+    palette: settings.palette,
+    density: settings.density,
+    motion,
+    locale: settings.language,
+  };
 }
 
 export function readAppearanceCache(): CachedAppearance | null {
@@ -55,8 +64,16 @@ export function readAppearanceCache(): CachedAppearance | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CachedAppearance>;
     if (!parsed || typeof parsed !== 'object') return null;
+    const cachedPalette = parsed.palette;
     return {
       theme: parsed.theme ?? 'system',
+      // An older cache has no palette; a hand-edited one can hold anything.
+      // Both fall back to paper, which is also what the CSS defaults to.
+      palette:
+        typeof cachedPalette === 'string' &&
+        (PALETTES as readonly string[]).includes(cachedPalette)
+          ? (cachedPalette as Palette)
+          : 'paper',
       density: parsed.density ?? 'comfortable',
       motion: parsed.motion ?? 'system',
     };
@@ -77,6 +94,7 @@ export function writeAppearanceCache(value: CachedAppearance): void {
 export function applyAppearance(appearance: Appearance, doc: Document = document): void {
   const root = doc.documentElement;
   root.dataset['theme'] = appearance.theme;
+  root.dataset['palette'] = appearance.palette;
   root.dataset['density'] = appearance.density;
   root.dataset['motion'] = appearance.motion;
   root.style.colorScheme = appearance.theme;

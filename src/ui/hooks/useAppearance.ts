@@ -26,6 +26,7 @@ export function useAppearance(): void {
     applyAppearance(appearance);
     writeAppearanceCache({
       theme: current.theme,
+      palette: current.palette,
       density: current.density,
       motion: current.motion,
     });

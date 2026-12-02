@@ -1,4 +1,11 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
+/**
+ * A complete preset colour family (ADR-034). Kept on its own axis so
+ * `theme: 'system'` still resolves against the OS scheme in any palette.
+ * One list feeds the normaliser, the settings control and the paint cache.
+ */
+export const PALETTES = ['paper', 'slate', 'forest'] as const;
+export type Palette = (typeof PALETTES)[number];
 export type LanguageSetting = 'auto' | 'en' | 'zh';
 export type Density = 'comfortable' | 'compact';
 export type MotionSetting = 'system' | 'reduced' | 'full';
@@ -8,6 +15,7 @@ export type FolderSortMode = 'manual' | 'title' | 'recent';
 export interface Settings {
   schema: number;
   theme: ThemeMode;
+  palette: Palette;
   language: LanguageSetting;
   density: Density;
   motion: MotionSetting;
@@ -88,6 +96,7 @@ export const SYNC_ITEM_BUDGET = 6 * 1024;
 export const DEFAULT_SETTINGS: Settings = {
   schema: SETTINGS_SCHEMA,
   theme: 'system',
+  palette: 'paper',
   language: 'auto',
   density: 'comfortable',
   motion: 'system',

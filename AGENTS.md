@@ -84,8 +84,9 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
   'camelCaseOnly'`), so a class named `.itemRow` is read as `styles.itemRow`.
 - **Never hard-code a colour, size, radius, duration or easing.** Read the token. If no token
   fits, add one to `tokens.css` and document it in `DESIGN_SYSTEM.md`.
-- The visual language is **paper**: one ochre accent family and no theme-colour picker
-  (ADR-022); a local-only serif used *only* through the global `.serif-heading` class on the
+- The visual language is **paper** with three preset colour families — `paper` (default),
+  `slate` and `forest` — on an axis independent of light/dark/system (ADR-034). There is
+  still no arbitrary colour picker (ADR-022); a local-only serif used *only* through the global `.serif-heading` class on the
   greeting and a page's own `h1` (ADR-023); **zero `backdrop-filter`** anywhere and no
   elevation shadows on cards, rows or controls (ADR-024). Depth comes from hairlines
   (`--border-1`) and control outlines (`--border-2`), never from a blur or a lift.
@@ -199,12 +200,12 @@ MV3, version `3.0.0`. Sources live in `src/**`; **nothing** in this repo ships a
   `dist/marktab-firefox-<version>.zip`, loaded through `about:debugging`, and attached to every
   GitHub Release. There is no AMO publisher and no signing step; adding one is a product
   decision, not a build detail.
-- **A tag publishes a GitHub Release and nothing else** (ADR-026). `.github/workflows/release.yml`
-  must never call `npm run cws:publish`, must not reference a `secrets.CWS_*`, and must not
-  regain a `publish_github_release_only` input: store submission is
-  `.github/workflows/publish-store.yml`, dispatched by hand for a tag whose release is already
-  published, and it submits the zip attached to that release instead of rebuilding.
-  `scripts/release-workflow.test.mjs` asserts both shapes.
+- **A tag publishes a GitHub Release; the store follows from that Release** (ADR-026, ADR-035).
+  `.github/workflows/release.yml` must never call `npm run cws:publish`, must not reference a
+  `secrets.CWS_*`, and must not regain a `publish_github_release_only` input. Store submission
+  lives only in `.github/workflows/publish-store.yml`, which runs on `workflow_run` of a
+  successful Release as well as by hand; it submits the zip attached to that Release instead
+  of rebuilding. `scripts/release-workflow.test.mjs` asserts both shapes.
 - **The Chrome Web Store is the only store MarkTab publishes to.** Do not add a second store
   publisher, a second set of store credentials or a second branch in `release.yml`: the
   Microsoft Edge Add-ons pipeline was deliberately removed, and
