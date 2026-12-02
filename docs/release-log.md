@@ -322,6 +322,11 @@
   - Playwright: 51 tests passed, including 12 axe audits (three families × two themes).
   - `npm run check:firefox` — Firefox build, validation and packaging passed.
   - Runtime payload 268.0 KiB (JS 186.5 KiB, CSS 57.2 KiB), within budget.
+- Store submission: `workflow_run` triggered `Publish to Chrome Web Store` automatically from
+  the published Release. Tag resolution, checkout, asset download, OAuth and zip upload all
+  succeeded; the final publish call was refused with HTTP 400 `INVALID_ITEM_METADATA`. The item
+  needs correcting in the Chrome Web Store Developer Dashboard, then the store workflow can be
+  retried by hand. No code or package change is implied by that refusal.
 - Notes:
   - Chrome Web Store review is asynchronous; confirm the submission state in the Developer
     Dashboard before retrying. The GitHub Release is unaffected by a store failure.
